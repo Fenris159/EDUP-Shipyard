@@ -1,0 +1,307 @@
+# Tests, builds and publishes a release: docs/releasing.md. The description of the release comes from CHANGELOG.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  # By hand: everything except publishing.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  RUST: 1.101.0
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  RUSTUP_MAX_RETRIES: 10
+  CARGO_NET_RETRY: 10
+
+jobs:
+  notes:
+    name: Version and notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends appstream desktop-file-utils shellcheck
+      - name: The version, the notes and the tag fit together
+        run: python3 -I tools/release.py check ${{ github.ref_type == 'tag' && '"$GITHUB_REF_NAME"' || '' }}
+      - name: App managers can read the metadata
+        run: |
+          appstreamcli validate --no-net --explain packaging/*.metainfo.xml
+          desktop-file-validate packaging/*.desktop
+          shellcheck packaging/*.sh packaging/aur/build.sh
+      - id: version
+        run: echo "version=$(python3 -I tools/release.py version)" >>"$GITHUB_OUTPUT"
+
+  tests:
+    name: Tests on ${{ matrix.system }}
+    needs: notes
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-latest, ubuntu-latest]
+    env:
+      # The tests take a second. What takes long is building them.
+      CARGO_PROFILE_DEV_DEBUG: 0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends libfontconfig-dev
+      - run: rustup toolchain install "$RUST" --profile minimal -c clippy && rustup default "$RUST"
+      - run: cargo test --locked --workspace --config 'profile.dev.package."*".opt-level=0'
+      - run: cargo clippy --locked --workspace --all-targets --config 'profile.dev.package."*".opt-level=0' -- -D warnings
+
+  windows:
+    name: Windows
+    needs: notes
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.notes.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - run: cargo build --locked --release -p edup-shipyard
+      - name: It starts on a Windows without extra runtimes
+        shell: pwsh
+        run: |
+          $exe = "target\release\edup-shipyard.exe"
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find 'VC\Tools\MSVC\**\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          $needs = & $vs /nologo /dependents $exe | Select-String '\.dll'
+          $needs
+          if ($needs -match 'vcruntime|msvcp|api-ms-win-crt') { throw 'The program needs the Visual C++ runtime.' }
+          $info = (Get-Item $exe).VersionInfo
+          "$($info.ProductName) $($info.ProductVersion): $($info.FileDescription)"
+          $env:SHIPYARD_CONFIG = "$env:RUNNER_TEMP\shipyard"
+          $run = Start-Process $exe -PassThru
+          foreach ($i in 1..100) { Start-Sleep -Milliseconds 200; $run.Refresh(); if ($run.HasExited -or $run.MainWindowHandle -ne 0) { break } }
+          if ($run.HasExited) { throw "The program ended with $($run.ExitCode)." }
+          if ($run.MainWindowTitle -ne 'EDUP-Shipyard') { throw "Its window did not come: '$($run.MainWindowTitle)'" }
+          $run.Kill()
+      - run: mkdir out && cp target/release/edup-shipyard.exe "out/EDUP-Shipyard-$VERSION-windows-x64.exe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: out/
+          if-no-files-found: error
+          retention-days: 3
+
+  linux:
+    name: Linux
+    needs: notes
+    runs-on: ubuntu-latest
+    # The oldest system the program is for.
+    container: ubuntu:22.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Tools
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          apt-get install -qy --no-install-recommends ca-certificates curl git build-essential pkg-config libfontconfig-dev python3 dpkg-dev patchelf file \
+              zsync desktop-file-utils libxkbcommon0 libxkbcommon-x11-0 libxcb-xkb1 libxcursor1 libxi6 libxrender1 libxfixes3 libxext6
+          curl -sSf --retry 5 https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init -o /tmp/rustup-init
+          curl -sSf --retry 5 https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init.sha256 | sed 's|\*.*|/tmp/rustup-init|' | sha256sum -c
+          chmod +x /tmp/rustup-init
+          /tmp/rustup-init -y --profile minimal --default-toolchain "$RUST"
+          echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
+          get() { curl -sSfL --retry 5 "$1" -o "$2" && echo "$3  $2" | sha256sum -c; }
+          mkdir /tools && cd /tools
+          get https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz about.tar.gz 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+          get https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage appimagetool ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+          get https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 runtime 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+          tar -xzf about.tar.gz --strip-components=1
+          chmod +x appimagetool
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo build --locked --release -p edup-shipyard
+      - name: The libraries' licences
+        run: cd app && /tools/cargo-about generate --locked -c ../packaging/about.toml ../packaging/about.hbs -o "$RUNNER_TEMP/licences.txt"
+      - name: Packages
+        env:
+          APPIMAGETOOL: /tools/appimagetool
+          APPIMAGE_RUNTIME: /tools/runtime
+        run: packaging/build.sh target/release/edup-shipyard "$RUNNER_TEMP/licences.txt" out tar deb appimage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: out/
+          if-no-files-found: error
+          retention-days: 3
+
+  arch:
+    name: Arch and the AUR
+    needs: [notes, linux]
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: pacman -Syu --noconfirm --needed git namcap xorg-server-xvfb xdotool imagemagick dbus ttf-dejavu
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: linux, path: linux }
+      - name: Package
+        run: |
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/builder
+          install -d -o builder out
+          sed -n "s/^depends=(\(.*\))/\1/p" packaging/aur/PKGBUILD | xargs pacman -S --noconfirm --needed --asdeps
+          sudo -u builder packaging/aur/build.sh linux/*.tar.gz out
+          namcap out/*.pkg.tar.zst
+          pacman -U --noconfirm out/*.pkg.tar.zst
+      - name: It runs
+        run: |
+          install -d -o builder /tmp/home /tmp/seen
+          sudo -u builder env HOME=/tmp/home packaging/smoke.sh /tmp/seen edup-shipyard
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: seen-arch, path: /tmp/seen, retention-days: 3 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arch
+          path: out/
+          if-no-files-found: error
+          retention-days: 3
+
+  flatpak:
+    name: Flatpak
+    needs: [notes, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: linux, path: linux }
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends flatpak flatpak-builder appstream-compose librsvg2-common xvfb xdotool imagemagick dbus
+          # Ubuntu keeps ordinary programs from making the sandbox that Flatpak is.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Package
+        run: |
+          packaging/flatpak.sh linux/*.tar.gz out
+          flatpak install --user -y --noninteractive out/*.flatpak
+          flatpak info --user --show-permissions io.github.fenris159.EDUP-Shipyard
+          flatpak run --command=sh io.github.fenris159.EDUP-Shipyard -c 'command -v secret-tool xdg-open'
+      - name: It runs
+        run: packaging/smoke.sh seen flatpak run io.github.fenris159.EDUP-Shipyard
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: seen-flatpak, path: seen, retention-days: 3 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak
+          path: out/
+          if-no-files-found: error
+          retention-days: 3
+
+  packages:
+    name: ${{ matrix.kind }} on ${{ matrix.system }}
+    needs: linux
+    runs-on: ubuntu-latest
+    container: ${{ matrix.system }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: deb, system: 'ubuntu:22.04', seen: deb-old }
+          - { kind: deb, system: 'debian:13', seen: deb-new }
+          - { kind: AppImage, system: 'fedora:latest', seen: appimage }
+          - { kind: archive, system: 'debian:12', seen: archive }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Tools
+        run: |
+          if command -v dnf; then
+              dnf install -qy xorg-x11-server-Xvfb xdotool ImageMagick dbus-daemon fontconfig dejavu-sans-fonts git-core libX11-xcb findutils
+          else
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -q
+              apt-get install -qy --no-install-recommends xvfb xdotool imagemagick dbus fonts-dejavu-core git ca-certificates lintian
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: linux, path: linux }
+      - name: Install and run
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          mkdir -p /tmp/home /tmp/seen
+          export HOME=/tmp/home
+          case $KIND in
+              deb)
+                  lintian --fail-on error linux/*.deb
+                  apt-get install -qy --no-install-recommends ./linux/*.deb
+                  packaging/smoke.sh /tmp/seen edup-shipyard
+                  apt-get remove -qy edup-shipyard
+                  if ls -d /usr/bin/edup-shipyard /usr/share/doc/edup-shipyard 2>/dev/null; then exit 1; fi ;;
+              AppImage)
+                  chmod +x linux/*.AppImage
+                  packaging/smoke.sh /tmp/seen env APPIMAGE_EXTRACT_AND_RUN=1 "$PWD"/linux/*.AppImage ;;
+              archive)
+                  apt-get install -qy --no-install-recommends libfontconfig1 libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0
+                  mkdir /tmp/unpacked
+                  tar -xzf linux/*.tar.gz -C /tmp/unpacked --strip-components=1
+                  /tmp/unpacked/install.sh
+                  packaging/smoke.sh /tmp/seen "$HOME/.local/bin/edup-shipyard"
+                  /tmp/unpacked/install.sh --remove
+                  [ -z "$(find "$HOME/.local/bin" "$HOME/.local/share" -not -path '*/Steam*' -name '*[sS]hipyard*')" ] ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: 'seen-${{ matrix.seen }}', path: /tmp/seen, retention-days: 3 }
+
+  release:
+    name: Publish
+    needs: [notes, tests, windows, linux, arch, flatpak, packages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.notes.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: got }
+      - name: The files and the description
+        run: |
+          mkdir files
+          mv got/{windows,linux,arch,flatpak}/* files/
+          python3 -I tools/release.py notes files | tee notes.md
+          cat notes.md >>"$GITHUB_STEP_SUMMARY"
+      - name: Publish
+        if: github.ref_type == 'tag'
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+              gh release upload "$GITHUB_REF_NAME" files/* --clobber
+              gh release edit "$GITHUB_REF_NAME" --title "EDUP-Shipyard $VERSION" --notes-file notes.md
+          else
+              gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "EDUP-Shipyard $VERSION" --notes-file notes.md
+          fi

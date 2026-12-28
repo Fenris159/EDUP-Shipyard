@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=EDUP-Shipyard
+GenericName=HUD Theme Switcher
+Comment=Gives every ship its own HUD theme in Elite Dangerous
+Exec=edup-shipyard %u
+TryExec=edup-shipyard
+Icon=io.github.fenris159.EDUP-Shipyard
+Terminal=false
+Categories=Game;
+Keywords=Elite;Dangerous;HUD;Theme;EDHM;Ship;Fleet;Cockpit;
+MimeType=x-scheme-handler/edupshipyard;
+StartupNotify=true
+StartupWMClass=edup-shipyard
+SingleMainWindow=true

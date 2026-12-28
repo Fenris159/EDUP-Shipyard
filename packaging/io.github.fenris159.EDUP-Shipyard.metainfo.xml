@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What app managers show. The releases are written by tools/release.py from CHANGELOG.md. -->
+<component type="desktop-application">
+  <id>io.github.fenris159.EDUP-Shipyard</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later AND OFL-1.1</project_license>
+  <name>EDUP-Shipyard</name>
+  <summary>Gives every ship its own HUD theme in Elite Dangerous</summary>
+  <developer id="io.github.fenris159">
+    <name>Fenris159</name>
+  </developer>
+  <description>
+    <p>EDUP-Shipyard is a small program for Elite Dangerous players who use edup-next and its HUD Customizer. It sits in the tray and reads the game's journal. When you get into another ship, SRV, Nomad or fighter, or go on foot, it loads the theme you chose for it, without a restart.</p>
+    <ul>
+      <li>Shipyard: a primary, a combat mode and an analysis mode theme for every ship and vehicle</li>
+      <li>Theme Manager: rename, import, export and delete themes, and keep the Steam, Epic and Frontier installs in step</li>
+      <li>Theme Conversion: turns EDHM and EDHM-UI themes into themes for edup-next</li>
+      <li>Your ships appear as you fly them, or all at once when you link your Frontier account</li>
+    </ul>
+    <p>It needs Elite Dangerous with edup-next. It is not made or endorsed by Frontier Developments.</p>
+  </description>
+  <launchable type="desktop-id">io.github.fenris159.EDUP-Shipyard.desktop</launchable>
+  <icon type="stock">io.github.fenris159.EDUP-Shipyard</icon>
+  <categories>
+    <category>Game</category>
+  </categories>
+  <keywords>
+    <keyword>Elite Dangerous</keyword>
+    <keyword>HUD</keyword>
+    <keyword>theme</keyword>
+    <keyword>EDHM</keyword>
+  </keywords>
+  <branding>
+    <color type="primary" scheme_preference="light">#ffcf9e</color>
+    <color type="primary" scheme_preference="dark">#5a3208</color>
+  </branding>
+  <screenshots>
+    <screenshot type="default">
+      <image type="source" width="1040" height="720">https://raw.githubusercontent.com/Fenris159/EDUP-Shipyard/main/docs/shipyard.png</image>
+      <caption>Every ship with its three themes</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1040" height="720">https://raw.githubusercontent.com/Fenris159/EDUP-Shipyard/main/docs/theme-manager.png</image>
+      <caption>The saved themes of every install</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1040" height="720">https://raw.githubusercontent.com/Fenris159/EDUP-Shipyard/main/docs/theme-conversion.png</image>
+      <caption>An EDHM theme after its conversion</caption>
+    </screenshot>
+  </screenshots>
+  <url type="homepage">https://github.com/Fenris159/EDUP-Shipyard</url>
+  <url type="help">https://github.com/Fenris159/EDUP-Shipyard/blob/main/docs/install.md</url>
+  <url type="bugtracker">https://github.com/Fenris159/EDUP-Shipyard/issues</url>
+  <url type="vcs-browser">https://github.com/Fenris159/EDUP-Shipyard</url>
+  <provides>
+    <binary>edup-shipyard</binary>
+    <mediatype>x-scheme-handler/edupshipyard</mediatype>
+  </provides>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0" date="2026-12-28">
+      <url type="details">https://github.com/Fenris159/EDUP-Shipyard/releases/tag/v1.0</url>
+      <description>
+        <p>The first release. It needs edup-next 0.1.0-alpha.10 or newer. Themes can also have colours for single parts of the HUD, which alpha.10 does not know yet: it leaves those out and shows the rest.</p>
+        <ul>
+          <li>Shipyard: every ship, SRV, Nomad and fighter, and your commander on foot, has a primary, a combat mode and an analysis mode theme. The theme changes as soon as the journal says that you are in another one.</li>
+          <li>Theme Manager: the saved themes of the Steam, Epic and Frontier installs. Rename, import, export and delete them, or sync all installs so that each has the newest version of every theme.</li>
+          <li>Theme Conversion: turns EDHM and EDHM-UI themes, zipped or in a folder, into themes for edup-next, with the colour matrix of the theme's graphics override file. Red and orange go on meaning danger, green and blue all is well.</li>
+          <li>Link Frontier Fleet: log in at Frontier and have your whole fleet in the list at once. Without it, ships appear as you fly them.</li>
+          <li>Your own settings stay. Switches, opacities and numbers that you set in the game stay under a theme, and changes you made to a look are saved under a name of their own before another one is loaded.</li>
+          <li>The program stays in the tray and can start with the computer. It finds the game by itself on Windows and Linux.</li>
+        </ul>
+      </description>
+    </release>
+  </releases>
+</component>

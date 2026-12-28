@@ -1,0 +1,112 @@
+import { ListView } from "std-widgets.slint";
+import { Look, ThemeRow } from "types.slint";
+import { Button, Label, Field, Glyph, Glyphs, IconButton, Press, ThemeStrip } from "parts.slint";
+
+export global Themes {
+    in property <[ThemeRow]> rows;
+    in property <int> groups;
+    in property <string> sync-note;
+    in-out property <int> naming: -1;
+    callback sync;
+    callback toggle(int);
+    callback import(int);
+    callback rename(int, string);
+    callback export(int);
+    callback delete(int);
+}
+
+component Head inherits Rectangle {
+    in property <ThemeRow> entry;
+    background: Look.deck;
+    height: 48px;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        press := Press {
+            label: root.entry.name;
+            horizontal-stretch: 1;
+            border-width: self.focused ? 2px : 0px;
+            border-color: Look.ink;
+            clicked => { Themes.toggle(root.entry.group); }
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout { alignment: center; Glyph { size: 16px; draw: root.entry.open ? Glyphs.down : Glyphs.right; ink: Look.ink; } }
+                Label { text: root.entry.name; font-size: Look.name; font-weight: 700; horizontal-stretch: 0; }
+                Label { text: root.entry.note; color: Look.haze; font-size: Look.small; horizontal-stretch: 1; }
+            }
+        }
+        VerticalLayout { alignment: center; Button { text: "Import"; clicked => { Themes.import(root.entry.group); } } }
+    }
+}
+
+component NameEdit inherits HorizontalLayout {
+    in property <int> index;
+    in property <string> name;
+    spacing: 8px;
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        field := Field {
+            hint: "Theme name";
+            text: root.name;
+            accepted(t) => { Themes.rename(root.index, t); }
+            cancelled => { Themes.naming = -1; }
+        }
+    }
+    VerticalLayout { alignment: center; Button { text: "Rename"; main: true; clicked => { Themes.rename(root.index, field.text); } } }
+    VerticalLayout { alignment: center; Button { text: "Cancel"; clicked => { Themes.naming = -1; } } }
+    init => { field.take(); }
+}
+
+component Leaf inherits Rectangle {
+    in property <ThemeRow> entry;
+    in property <int> index;
+    property <bool> naming: Themes.naming == index;
+    height: 42px;
+    background: over.has-hover || naming ? Look.deck : transparent;
+    over := TouchArea { }
+    HorizontalLayout {
+        padding-left: 40px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; width: 49px; if !root.entry.broken: ThemeStrip { bar: 7px; colours: root.entry.strip; } }
+        if !root.naming: Label { text: root.entry.name; width: 260px; color: root.entry.broken ? Look.bad : Look.ink; }
+        if !root.naming: Label { text: root.entry.note; color: Look.haze; font-size: Look.small; horizontal-stretch: 1; }
+        if root.naming: NameEdit { horizontal-stretch: 1; index: root.index; name: root.entry.name; }
+        if !root.naming: HorizontalLayout {
+            spacing: 2px;
+            VerticalLayout { alignment: center; IconButton { label: "Rename " + root.entry.name; draw: Glyphs.pen; enabled: !root.entry.broken; clicked => { Themes.naming = root.index; } } }
+            VerticalLayout { alignment: center; IconButton { label: "Export " + root.entry.name; draw: Glyphs.out-box; clicked => { Themes.export(root.index); } } }
+            VerticalLayout { alignment: center; IconButton { label: "Delete " + root.entry.name; draw: Glyphs.bin; danger: true; clicked => { Themes.delete(root.index); } } }
+        }
+    }
+}
+
+export component ThemesTab inherits Rectangle {
+    VerticalLayout {
+        Rectangle {
+            height: 52px;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 14px;
+                VerticalLayout { alignment: center; Button { text: "Sync installs"; main: true; enabled: Themes.groups > 1; clicked => { Themes.sync(); } } }
+                Label { text: Themes.sync-note; color: Look.haze; horizontal-stretch: 1; }
+            }
+        }
+        if Themes.rows.length == 0: VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            Label { text: "No install of Elite Dangerous was found. Open Settings and choose its folder."; color: Look.haze; horizontal-alignment: center; wrap: word-wrap; }
+        }
+        if Themes.rows.length > 0: ListView {
+            vertical-stretch: 1;
+            for row[i] in Themes.rows: Rectangle {
+                height: row.head ? 50px : 42px;
+                if row.head: Head { y: 1px; entry: row; }
+                if !row.head: Leaf { entry: row; index: i; }
+            }
+        }
+    }
+}

@@ -1,0 +1,24 @@
+# Maintainer: Fenris159 <Fenris159@users.noreply.github.com>
+# The release workflow fills in the version and the checksum (packaging/aur/build.sh).
+pkgname=edup-shipyard-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Gives every ship its own HUD theme in Elite Dangerous'
+arch=('x86_64')
+url='https://github.com/Fenris159/EDUP-Shipyard'
+license=('GPL-3.0-or-later' 'OFL-1.1')
+depends=('fontconfig' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'libx11' 'libxcb' 'libxcursor' 'libxi' 'libxkbcommon' 'libxkbcommon-x11' 'xdg-utils')
+optdepends=('libsecret: link your Frontier account'
+            'xdg-desktop-portal-impl: choose files and folders'
+            'gnome-shell-extension-appindicator: the tray icon on GNOME')
+provides=('edup-shipyard')
+conflicts=('edup-shipyard')
+options=('!strip' '!debug')
+source=("$url/releases/download/v$pkgver/edup-shipyard-$pkgver-linux-x86_64.tar.gz")
+sha256sums=('@SHA256@')
+
+package() {
+    cd "edup-shipyard-$pkgver-linux-x86_64"
+    cp -a --no-preserve=ownership usr "$pkgdir/"
+    install -Dm644 LICENSE usr/share/doc/edup-shipyard/OFL.txt -t "$pkgdir/usr/share/licenses/$pkgname"
+}

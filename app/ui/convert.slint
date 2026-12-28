@@ -1,0 +1,115 @@
+import { ListView } from "std-widgets.slint";
+import { Look, FoundTheme, ReportLine, Strip } from "types.slint";
+import { Button, Drop, Label, Field, Glyph, Glyphs, ThemeStrip, Tick } from "parts.slint";
+
+export global Convert {
+    in property <[FoundTheme]> found;
+    in property <string> source;
+    in property <string> error;
+    in property <[string]> targets;
+    in-out property <int> target;
+    in-out property <string> name;
+    in property <bool> busy;
+    in property <bool> hovering;
+    in property <bool> done;
+    in property <string> result;
+    in property <Strip> strip;
+    in property <[ReportLine]> report;
+    callback choose-zip;
+    callback choose-folder;
+    callback mark(int, bool);
+    callback convert;
+    callback again;
+}
+
+component Drophere inherits Rectangle {
+    border-width: Convert.hovering ? 3px : 1px;
+    border-color: Convert.hovering ? Look.accent : Look.seam;
+    background: Convert.hovering ? Look.plate : Look.deck;
+    VerticalLayout {
+        alignment: center;
+        spacing: 16px;
+        padding: 24px;
+        Label { text: "Drop an EDHM theme here"; font-size: 20px; font-weight: 700; horizontal-alignment: center; }
+        Label {
+            text: "A theme's zip or folder, or a folder with many themes. Its XML colours (GraphicsConfigurationOverride.xml) are read along with it.";
+            color: Look.haze;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 10px;
+            Button { text: "Choose a zip"; clicked => { Convert.choose-zip(); } }
+            Button { text: "Choose a folder"; clicked => { Convert.choose-folder(); } }
+        }
+        if Convert.error != "": Label { text: Convert.error; color: Look.bad; horizontal-alignment: center; wrap: word-wrap; }
+    }
+}
+
+export component ConvertTab inherits Rectangle {
+    callback place(length, length);
+    if Convert.found.length == 0: Drophere { x: 24px; y: 24px; width: parent.width - 48px; height: parent.height - 48px; }
+    if Convert.found.length > 0: VerticalLayout {
+        padding: 16px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 12px;
+            Label { text: Convert.source; color: Look.haze; horizontal-stretch: 1; }
+            Button { text: "Choose another"; clicked => { Convert.again(); } }
+        }
+        if Convert.found.length == 1: HorizontalLayout {
+            spacing: 12px;
+            Label { text: "Name"; width: 60px; }
+            Field { text <=> Convert.name; hint: "Theme name"; horizontal-stretch: 1; read-only: Convert.done; }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Label { text: "Save to"; width: 60px; }
+            where := Drop {
+                width: 220px;
+                text: Convert.targets[Convert.target];
+                label: "Install to save to";
+                clicked => { root.place(self.absolute-position.x, self.absolute-position.y + 36px); }
+            }
+            Button { text: Convert.busy ? "Converting" : "Convert"; main: true; enabled: !Convert.busy && Convert.targets.length > 0; clicked => { Convert.convert(); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if !Convert.done && Convert.found.length > 1: Rectangle {
+            background: Look.deck;
+            vertical-stretch: 1;
+            ListView {
+                for theme[i] in Convert.found: HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    height: 32px;
+                    spacing: 12px;
+                    Tick { text: theme.name; on: theme.chosen; horizontal-stretch: 1; toggled(v) => { Convert.mark(i, v); } }
+                    Label { text: theme.note; color: Look.haze; font-size: Look.small; }
+                }
+            }
+        }
+        if !Convert.done && Convert.found.length == 1: Label { text: Convert.found[0].note; color: Look.haze; vertical-alignment: top; vertical-stretch: 1; wrap: word-wrap; }
+        if Convert.done: HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout { alignment: center; ThemeStrip { bar: 12px; height: 28px; colours: Convert.strip; } }
+            Label { text: Convert.result; font-size: Look.name; font-weight: 700; wrap: word-wrap; horizontal-stretch: 1; }
+        }
+        if Convert.done: Rectangle {
+            background: Look.deck;
+            vertical-stretch: 1;
+            ListView {
+                for line in Convert.report: Rectangle {
+                    height: line.kind == 0 ? 38px : 26px;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 12px;
+                        Label { text: line.what; width: line.kind == 0 ? 100% : 38%; font-weight: line.kind == 0 ? 700 : 400; }
+                        if line.kind != 0: Label { text: line.note; color: Look.haze; horizontal-stretch: 1; }
+                    }
+                }
+            }
+        }
+    }
+}

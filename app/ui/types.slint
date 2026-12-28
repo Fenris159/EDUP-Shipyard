@@ -1,0 +1,50 @@
+export struct Strip { cockpit: color, text: color, panel: color, info: color, shield: color, analysis: color, hostile: color }
+
+export struct Choice { label: string, strip: Strip, follows: bool, missing: bool, changed: bool }
+
+export struct Vehicle {
+    key: string,
+    picture: image,
+    model: string,
+    name: string,
+    ident: string,
+    aboard: bool,
+    primary: Choice,
+    combat: Choice,
+    analysis: Choice,
+}
+
+export struct PickItem { label: string, note: string, strip: Strip, plain: bool, current: bool }
+
+export struct ThemeRow {
+    head: bool,
+    open: bool,
+    group: int,
+    name: string,
+    note: string,
+    strip: Strip,
+    broken: bool,
+}
+
+export struct FoundTheme { name: string, note: string, chosen: bool }
+
+/// kind: 0 a heading, 1 carried over, 2 adjusted, 3 left out
+export struct ReportLine { kind: int, what: string, note: string }
+
+export struct Folder { store: string, path: string, note: string, bad: bool, manual: bool }
+
+export global Look {
+    in-out property <color> accent: #f0800f;
+    in-out property <color> on-accent: #14191b;
+    out property <color> hull: #13181a;
+    out property <color> deck: #1b2225;
+    out property <color> plate: #273135;
+    out property <color> seam: #3c494e;
+    out property <color> ink: #e9edea;
+    out property <color> haze: #a3b2b5;
+    out property <color> bad: #e8604c;
+    out property <color> good: #7cc58a;
+    out property <length> small: 12px;
+    out property <length> body: 13px;
+    out property <length> name: 15px;
+}

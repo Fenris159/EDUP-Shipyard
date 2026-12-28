@@ -1,0 +1,12 @@
+EDUP-Shipyard is made with these libraries. Each stands under the licence below it.
+The typeface is B612, Copyright 2012 The B612 Project Authors, under the SIL Open Font License 1.1 (https://openfontlicense.org).
+{{#each licenses}}
+
+================================================================================
+{{{name}}}
+{{#each used_by}}
+  {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} ({{{crate.repository}}}){{/if}}
+{{/each}}
+--------------------------------------------------------------------------------
+{{{text}}}
+{{/each}}

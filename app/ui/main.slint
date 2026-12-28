@@ -1,0 +1,242 @@
+import "../assets/fonts/B612-Regular.ttf";
+import "../assets/fonts/B612-Bold.ttf";
+import { Look, Folder } from "types.slint";
+import { Button, Drop, Field, Glyph, Glyphs, IconButton, Label, Press, Tick } from "parts.slint";
+import { ShipyardTab, Picker, Yard } from "shipyard.slint";
+import { ThemesTab, Themes } from "themes.slint";
+import { ConvertTab, Convert } from "convert.slint";
+
+export { Yard, Themes, Convert }
+export * from "types.slint";
+
+component Tab inherits Press {
+    in property <string> text;
+    in property <bool> on;
+    label: text;
+    accessible-role: tab;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Label { text: root.text; font-size: Look.name; color: root.on || root.hover || root.focused ? Look.ink : Look.haze; overflow: clip; }
+    }
+    Rectangle { y: root.height - 3px; height: 3px; background: root.on ? Look.accent : root.focused ? Look.haze : transparent; }
+}
+
+export component MainWindow inherits Window {
+    title: "EDUP-Shipyard";
+    icon: @image-url("../assets/icon/shipyard.png");
+    background: Look.hull;
+    default-font-family: "B612";
+    default-font-size: 13px;
+    preferred-width: 1040px;
+    preferred-height: 720px;
+    min-width: 860px;
+    min-height: 480px;
+
+    in property <image> mark;
+    in-out property <int> tab: 0;
+    in property <string> status;
+    in property <bool> status-bad;
+    in property <string> status-action;
+    in property <int> unsaved;
+    in property <bool> linked;
+    callback act;
+    callback save;
+    callback reset;
+    callback frontier;
+    callback settings;
+    callback switched(int);
+    property <length> pick-x;
+    property <length> pick-y;
+    property <bool> picking;
+    property <bool> placing;
+    property <length> place-x;
+    property <length> place-y;
+
+    VerticalLayout {
+        Rectangle {
+            height: 54px;
+            background: Look.deck;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 10px;
+                VerticalLayout { alignment: center; Image { source: root.mark; width: 30px; height: 30px; } }
+                Label { text: "  EDUP-Shipyard"; font-size: Look.name; font-weight: 700; overflow: clip; }
+                Rectangle { width: 22px; }
+                Tab { text: "Shipyard"; on: root.tab == 0; clicked => { root.tab = 0; root.switched(0); } }
+                Tab { text: "Theme Manager"; on: root.tab == 1; clicked => { root.tab = 1; root.switched(1); } }
+                Tab { text: "Theme Conversion"; on: root.tab == 2; clicked => { root.tab = 2; root.switched(2); } }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; Button { text: root.linked ? "Frontier Fleet" : "Link Frontier Fleet"; clicked => { root.frontier(); } } }
+                Rectangle { width: 6px; }
+                VerticalLayout { alignment: center; IconButton { draw: Glyphs.gear; label: "Settings"; clicked => { root.settings(); } } }
+            }
+        }
+        if root.tab == 0: ShipyardTab {
+            vertical-stretch: 1;
+            pick(x, y) => { root.pick-x = x; root.pick-y = y; root.picking = true; picker.begin(); }
+        }
+        if root.tab == 1: ThemesTab { vertical-stretch: 1; }
+        if root.tab == 2: ConvertTab {
+            vertical-stretch: 1;
+            place(x, y) => { root.place-x = x; root.place-y = y; root.placing = true; }
+        }
+        Rectangle {
+            height: 50px;
+            background: Look.deck;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 12px;
+                Label { text: root.status; color: root.status-bad ? Look.bad : Look.haze; horizontal-stretch: root.status-action == "" ? 1 : 0; }
+                if root.status-action != "": VerticalLayout { alignment: center; Button { text: root.status-action; clicked => { root.act(); } } }
+                if root.status-action != "": Rectangle { horizontal-stretch: 1; }
+                if root.tab == 0 && root.unsaved > 0: Label { text: root.unsaved == 1 ? "1 change not saved" : root.unsaved + " changes not saved"; }
+                if root.tab == 0: VerticalLayout { alignment: center; Button { text: "Reset"; enabled: root.unsaved > 0; clicked => { root.reset(); } } }
+                if root.tab == 0: VerticalLayout { alignment: center; Button { text: "Save"; main: true; enabled: root.unsaved > 0; clicked => { root.save(); } } }
+            }
+        }
+    }
+    picker := Picker {
+        width: 100%;
+        height: 100%;
+        shown: root.picking;
+        at-x: root.pick-x;
+        at-y: root.pick-y;
+        closed => { root.picking = false; }
+    }
+    if root.placing: Rectangle {
+        TouchArea { clicked => { root.placing = false; } }
+        Rectangle {
+            x: root.place-x;
+            y: root.place-y;
+            width: 220px;
+            height: Convert.targets.length * 32px + 2px;
+            background: Look.plate;
+            border-width: 1px;
+            border-color: Look.haze;
+            for target[i] in Convert.targets: Press {
+                x: 1px;
+                y: 1px + i * 32px;
+                width: 218px;
+                height: 32px;
+                label: target;
+                background: self.hover || self.focused ? Look.seam : transparent;
+                clicked => { Convert.target = i; root.placing = false; }
+                Label { x: 10px; width: parent.width - 20px; height: 100%; text: target; font-weight: i == Convert.target ? 700 : 400; }
+            }
+        }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    title: "EDUP-Shipyard settings";
+    icon: @image-url("../assets/icon/shipyard.png");
+    background: Look.hull;
+    default-font-family: "B612";
+    default-font-size: 13px;
+    width: 780px;
+    height: 470px;
+    in-out property <bool> start-with-computer;
+    in-out property <bool> start-in-tray;
+    in-out property <bool> minimise-to-tray;
+    in property <[Folder]> folders;
+    in property <string> note;
+    callback changed-start(bool, bool, bool);
+    callback browse(int);
+    callback automatic(int);
+    callback typed(int, string);
+    callback done;
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        Label { text: "Start and background"; font-size: Look.name; font-weight: 700; height: 24px; }
+        Tick { text: "Start when the computer starts"; on <=> root.start-with-computer; toggled => { root.changed-start(root.start-with-computer, root.start-in-tray, root.minimise-to-tray); } }
+        Tick { text: "Minimized to the tray when it starts with the computer"; on <=> root.start-in-tray; toggled => { root.changed-start(root.start-with-computer, root.start-in-tray, root.minimise-to-tray); } }
+        Tick { text: "Minimizing or closing the window leaves it in the tray, changing themes"; on <=> root.minimise-to-tray; toggled => { root.changed-start(root.start-with-computer, root.start-in-tray, root.minimise-to-tray); } }
+        Rectangle { height: 8px; }
+        Label { text: "Game folders"; font-size: Look.name; font-weight: 700; height: 24px; }
+        for folder[i] in root.folders: VerticalLayout {
+            spacing: 3px;
+            HorizontalLayout {
+                spacing: 8px;
+                Label { text: folder.store; width: 66px; }
+                Field { text: folder.path; hint: "Not found. Choose the folder that has EliteDangerous64.exe."; horizontal-stretch: 1; accepted(t) => { root.typed(i, t); } }
+                Button { text: "Browse"; clicked => { root.browse(i); } }
+                Button { text: "Automatic"; enabled: folder.manual; clicked => { root.automatic(i); } }
+            }
+            HorizontalLayout {
+                Rectangle { width: 74px; }
+                Label { text: folder.note; font-size: Look.small; color: folder.bad ? Look.bad : Look.haze; horizontal-stretch: 1; }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: 12px;
+            Label { text: root.note; color: Look.haze; font-size: Look.small; horizontal-stretch: 1; }
+            Button { text: "Close"; clicked => { root.done(); } }
+        }
+    }
+}
+
+export component FrontierWindow inherits Window {
+    title: "Link Frontier Fleet";
+    icon: @image-url("../assets/icon/shipyard.png");
+    background: Look.hull;
+    default-font-family: "B612";
+    default-font-size: 13px;
+    width: 480px;
+    height: 300px;
+    /// 0 not linked, 1 waiting for the browser, 2 linked, 3 working
+    in property <int> state;
+    in property <string> commander;
+    in property <string> detail;
+    in property <string> error;
+    callback link;
+    callback cancel;
+    callback refresh;
+    callback unlink;
+    callback done;
+    VerticalLayout {
+        padding: 22px;
+        spacing: 12px;
+        Label {
+            font-size: 20px;
+            font-weight: 700;
+            text: root.state == 2 || (root.state == 3 && root.commander != "") ? "Linked to CMDR " + root.commander : root.state == 1 ? "Log in with your browser" : root.state == 3 ? "Loading your fleet" : "Load your whole fleet at once";
+        }
+        Label {
+            vertical-stretch: 1;
+            vertical-alignment: top;
+            wrap: word-wrap;
+            color: Look.haze;
+            text: root.detail;
+        }
+        if root.error != "": Label { text: root.error; color: Look.bad; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 10px;
+            if root.state == 2: Button { text: "Unlink"; danger: true; clicked => { root.unlink(); } }
+            Rectangle { horizontal-stretch: 1; }
+            if root.state == 0: Button { text: "Not now"; clicked => { root.done(); } }
+            if root.state == 0: Button { text: "Link account"; main: true; clicked => { root.link(); } }
+            if root.state == 1: Button { text: "Cancel"; clicked => { root.cancel(); } }
+            if root.state == 2: Button { text: "Close"; clicked => { root.done(); } }
+            if root.state == 2: Button { text: "Refresh fleet"; main: true; clicked => { root.refresh(); } }
+        }
+    }
+}
+
+export component Tray inherits SystemTrayIcon {
+    in property <image> mark;
+    in property <string> state;
+    callback show;
+    callback leave;
+    icon: root.mark;
+    title: "EDUP-Shipyard";
+    tooltip: root.state;
+    clicked => { root.show(); }
+    Menu {
+        MenuItem { title: "Open EDUP-Shipyard"; activated => { root.show(); } }
+        MenuItem { title: "Quit"; activated => { root.leave(); } }
+    }
+}

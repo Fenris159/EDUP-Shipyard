@@ -1,0 +1,208 @@
+import { ListView } from "std-widgets.slint";
+import { Look, Vehicle, Choice, PickItem } from "types.slint";
+import { Drop, Label, Field, Glyphs, IconButton, Press, ThemeStrip } from "parts.slint";
+
+export global Yard {
+    in property <[Vehicle]> vehicles;
+    in property <[string]> commanders;
+    in property <int> commander;
+    in property <bool> ready: true;
+    in property <string> empty-text;
+    in-out property <string> filter;
+    callback filtered(string);
+    callback next-commander;
+    callback remove(string);
+    /// The themes to choose from for one slot (0 primary, 1 combat, 2 analysis).
+    in property <[PickItem]> items;
+    callback open(string, int);
+    callback search(string);
+    callback choose(int);
+}
+
+component Slot inherits Drop {
+    in property <Choice> choice;
+    text: choice.label;
+    strip: choice.strip;
+    has-strip: !choice.missing;
+    faded: choice.follows;
+    bad: choice.missing;
+    marked: choice.changed;
+}
+
+component Row inherits Rectangle {
+    in property <Vehicle> ship;
+    in property <length> slot-width;
+    callback pick(int, length, length);
+    height: 64px;
+    background: over.has-hover || ship.aboard ? Look.deck : transparent;
+    over := TouchArea { }
+    HorizontalLayout {
+        spacing: 12px;
+        padding-right: 8px;
+        Rectangle {
+            width: 112px;
+            background: black;
+            Image { width: 112px; height: 63px; source: root.ship.picture; image-fit: fill; }
+            if root.ship.aboard: Rectangle { x: 0; width: 4px; background: Look.accent; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            min-width: 120px;
+            Label { text: root.ship.model; font-size: Look.name; font-weight: 700; }
+            HorizontalLayout {
+                spacing: 10px;
+                // Only a long name is cut; what follows it is always seen whole.
+                if root.ship.name != "": Label { text: root.ship.name; font-size: Look.small; color: Look.haze; min-width: 20px; max-width: self.preferred-width; }
+                if root.ship.ident != "": Label { text: root.ship.ident; font-size: Look.small; color: Look.haze; min-width: self.preferred-width; }
+                if root.ship.aboard: Label { text: "You are here"; font-size: Look.small; color: Look.accent; min-width: self.preferred-width; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            width: root.slot-width;
+            a := Slot { label: "Primary theme of " + root.ship.model; choice: root.ship.primary; clicked => { root.pick(0, self.absolute-position.x, self.absolute-position.y); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            width: root.slot-width;
+            b := Slot { label: "Combat theme of " + root.ship.model; choice: root.ship.combat; clicked => { root.pick(1, self.absolute-position.x, self.absolute-position.y); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            width: root.slot-width;
+            c := Slot { label: "Analysis theme of " + root.ship.model; choice: root.ship.analysis; clicked => { root.pick(2, self.absolute-position.x, self.absolute-position.y); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            width: 32px;
+            IconButton {
+                draw: Glyphs.cross;
+                label: "Remove " + root.ship.model + " from the list";
+                opacity: over.has-hover || self.hover || self.focused ? 1 : 0;
+                clicked => { Yard.remove(root.ship.key); }
+            }
+        }
+    }
+}
+
+export component Picker inherits Rectangle {
+    in property <bool> shown;
+    in property <length> at-x;
+    in property <length> at-y;
+    callback closed;
+    property <int> cursor: 0;
+    property <length> wide: 300px;
+    property <length> tall: min(root.height - 24px, 46px + max(1, Yard.items.length) * 32px + 8px, 420px);
+    public function begin() {
+        find.text = "";
+        cursor = 0;
+        list.content-y = 0;
+        find.take();
+    }
+    visible: shown;
+    TouchArea { clicked => { root.closed(); } scroll-event(e) => { accept } }
+    Rectangle {
+        x: max(8px, min(root.at-x, root.width - root.wide - 8px));
+        y: max(8px, min(root.at-y, root.height - root.tall - 8px));
+        width: root.wide;
+        height: root.tall;
+        background: Look.plate;
+        border-width: 1px;
+        border-color: Look.haze;
+        TouchArea { }
+        find := Field {
+            x: 7px;
+            y: 7px;
+            width: parent.width - 14px;
+            hint: "Find a theme";
+            glyph: Glyphs.find;
+            edited(t) => { root.cursor = 0; list.content-y = 0; Yard.search(t); }
+            cancelled => { root.closed(); }
+            accepted => { if (root.cursor < Yard.items.length) { Yard.choose(root.cursor); root.closed(); } }
+            key(k) => {
+                if (k == Key.DownArrow) { root.cursor = min(root.cursor + 1, Yard.items.length - 1); }
+                else if (k == Key.UpArrow) { root.cursor = max(root.cursor - 1, 0); }
+                else { return false; }
+                if (root.cursor * 32px + list.content-y < 0) { list.content-y = -root.cursor * 32px; }
+                if ((root.cursor + 1) * 32px + list.content-y > list.visible-height) { list.content-y = list.visible-height - (root.cursor + 1) * 32px; }
+                true
+            }
+        }
+        list := ListView {
+            x: 1px;
+            y: 46px;
+            width: parent.width - 2px;
+            height: parent.height - 48px;
+            for item[i] in Yard.items: Rectangle {
+                height: 32px;
+                background: i == root.cursor ? Look.seam : transparent;
+                TouchArea {
+                    mouse-cursor: pointer;
+                    moved => { root.cursor = i; }
+                    changed has-hover => { if (self.has-hover) { root.cursor = i; } }
+                    clicked => { Yard.choose(i); root.closed(); }
+                }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 12px;
+                    spacing: 10px;
+                    VerticalLayout { alignment: center; width: 35px; if !item.plain: ThemeStrip { colours: item.strip; } }
+                    Label { text: item.label; font-weight: item.current ? 700 : 400; horizontal-stretch: 1; }
+                    Label { text: item.note; color: Look.haze; font-size: Look.small; }
+                }
+            }
+        }
+    }
+}
+
+export component ShipyardTab inherits Rectangle {
+    callback pick(length, length);
+    // Set from the width, not bound to it: the slots are part of what the width is made of.
+    property <length> slot-width: 190px;
+    function fit() { root.slot-width = max(150px, min(230px, (root.width - 212px) * 0.235)); }
+    changed width => { root.fit(); }
+    init => { root.fit(); }
+    VerticalLayout {
+        Rectangle {
+            height: 52px;
+            HorizontalLayout {
+                spacing: 12px;
+                padding-right: 8px;
+                padding-left: 12px;
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        Field { width: 210px; hint: "Find a ship"; glyph: Glyphs.find; text <=> Yard.filter; edited(t) => { Yard.filtered(t); } cancelled => { Yard.filter = ""; Yard.filtered(""); } }
+                    }
+                    if Yard.commanders.length > 1: VerticalLayout {
+                        alignment: center;
+                        Drop { text: Yard.commanders[Yard.commander]; label: "Commander"; min-width: 130px; max-width: 200px; clicked => { Yard.next-commander(); } }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Label { width: root.slot-width; text: "Primary"; color: Look.haze; }
+                Label { width: root.slot-width; text: "Combat mode"; color: Look.haze; }
+                Label { width: root.slot-width; text: "Analysis mode"; color: Look.haze; }
+                Rectangle { width: 32px; }
+            }
+        }
+        if Yard.vehicles.length == 0: VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            Label { text: Yard.empty-text; horizontal-alignment: center; color: Look.haze; wrap: word-wrap; }
+        }
+        if Yard.vehicles.length > 0: ListView {
+            vertical-stretch: 1;
+            for ship in Yard.vehicles: Row {
+                ship: ship;
+                slot-width: root.slot-width;
+                pick(slot, x, y) => { Yard.open(ship.key, slot); root.pick(x, y + 36px); }
+            }
+        }
+    }
+}

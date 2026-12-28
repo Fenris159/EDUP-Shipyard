@@ -1,0 +1,247 @@
+import { Look, Strip } from "types.slint";
+
+/// What can be pressed, with the pointer or with Tab and Enter.
+export component Press inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <string> label;
+    out property <bool> hover: touch.has-hover;
+    out property <bool> down: touch.pressed;
+    out property <bool> focused: scope.has-focus;
+    callback clicked;
+    forward-focus: scope;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    scope := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    @children
+}
+
+export component Label inherits Text {
+    color: Look.ink;
+    font-size: Look.body;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Button inherits Press {
+    in property <string> text;
+    in property <bool> main: false;
+    in property <bool> danger: false;
+    label: text;
+    height: 32px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: 3px;
+    border-width: root.focused ? 2px : 1px;
+    border-color: root.focused ? Look.ink : main && root.enabled ? Look.accent : Look.seam;
+    background: main && root.enabled ? (root.hover ? Look.accent.brighter(12%) : Look.accent) : root.hover && root.enabled ? Look.seam : Look.plate;
+    opacity: root.enabled ? 1 : 0.45;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Label {
+            text: root.text;
+            color: root.main && root.enabled ? Look.on-accent : root.danger ? Look.bad : Look.ink;
+            font-weight: root.main ? 700 : 400;
+            horizontal-alignment: center;
+            overflow: clip;
+        }
+    }
+}
+
+export component Glyph inherits Rectangle {
+    in property <string> draw;
+    in property <color> ink: Look.haze;
+    in property <length> size: 18px;
+    width: size;
+    height: size;
+    Path {
+        viewbox-width: 20;
+        viewbox-height: 20;
+        width: root.size;
+        height: root.size;
+        stroke: root.ink;
+        stroke-width: 1.6px;
+        fill: transparent;
+        commands: root.draw;
+    }
+}
+
+export global Glyphs {
+    out property <string> gear: "M8.55 4.07 L8.76 1.79 L11.24 1.79 L11.45 4.07 L13.16 4.78 L14.93 3.32 L16.68 5.07 L15.22 6.84 L15.93 8.55 L18.21 8.76 L18.21 11.24 L15.93 11.45 L15.22 13.16 L16.68 14.93 L14.93 16.68 L13.16 15.22 L11.45 15.93 L11.24 18.21 L8.76 18.21 L8.55 15.93 L6.84 15.22 L5.07 16.68 L3.32 14.93 L4.78 13.16 L4.07 11.45 L1.79 11.24 L1.79 8.76 L4.07 8.55 L4.78 6.84 L3.32 5.07 L5.07 3.32 L6.84 4.78 z M12.80 10 A2.8 2.8 0 1 1 7.20 10 A2.8 2.8 0 1 1 12.80 10 z";
+    out property <string> pen: "M3 17l.8-3.800L13.5 3.500l3 3L6.8 16.200z M11.5 5.500l3 3";
+    out property <string> out-box: "M10 12.500V2.5 M6.5 6L10 2.5 13.5 6 M6 9H3.500v8h13V9H14";
+    out property <string> bin: "M3.5 5.500h13 M7.5 5.500V3h5v2.5 M5 5.500l.8 11.500h8.400L15 5.5 M8.5 8.500v5.5 M11.5 8.500v5.5";
+    out property <string> cross: "M5 5l10 10 M15 5L5 15";
+    out property <string> down: "M5 8l5 5 5-5";
+    out property <string> right: "M8 5l5 5-5 5";
+    out property <string> tick: "M4 10.500l4 4L16 6";
+    out property <string> find: "M13 8.500a4.5 4.5 0 1 1-9 0a4.5 4.5 0 1 1 9 0z M12 12l5 5";
+}
+
+export component IconButton inherits Press {
+    in property <string> draw;
+    in property <bool> danger: false;
+    width: 32px;
+    height: 32px;
+    border-radius: 3px;
+    border-width: root.focused ? 2px : 0px;
+    border-color: Look.ink;
+    background: root.hover && root.enabled ? Look.seam : transparent;
+    opacity: root.enabled ? 1 : 0.4;
+    Glyph {
+        x: 7px;
+        y: 7px;
+        draw: root.draw;
+        ink: root.hover ? (root.danger ? Look.bad : Look.ink) : Look.haze;
+    }
+}
+
+/// Seven of a theme's own colours, always in the same order.
+export component ThemeStrip inherits Rectangle {
+    in property <Strip> colours;
+    in property <length> bar: 5px;
+    width: 7 * bar;
+    height: 18px;
+    horizontal-stretch: 0;
+    HorizontalLayout {
+        Rectangle { background: root.colours.cockpit; }
+        Rectangle { background: root.colours.text; }
+        Rectangle { background: root.colours.panel; }
+        Rectangle { background: root.colours.info; }
+        Rectangle { background: root.colours.shield; }
+        Rectangle { background: root.colours.analysis; }
+        Rectangle { background: root.colours.hostile; }
+    }
+}
+
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> hint;
+    in property <bool> read-only: false;
+    in property <string> glyph;
+    callback edited(string);
+    callback accepted(string);
+    callback cancelled;
+    callback key(string) -> bool;
+    forward-focus: input;
+    public function take() { input.focus(); input.select-all(); }
+    height: 32px;
+    border-radius: 3px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Look.accent : Look.seam;
+    background: Look.hull;
+    clip: true;
+    if root.glyph != "": Glyph { x: 8px; y: 7px; draw: root.glyph; }
+    input := TextInput {
+        x: root.glyph != "" ? 32px : 10px;
+        width: root.width - self.x - 10px;
+        height: 100%;
+        color: Look.ink;
+        font-size: Look.body;
+        vertical-alignment: center;
+        single-line: true;
+        read-only: root.read-only;
+        selection-background-color: Look.accent;
+        selection-foreground-color: Look.on-accent;
+        accessible-label: root.hint;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(self.text); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                root.cancelled();
+                return accept;
+            }
+            if (root.key(e.text)) { return accept; }
+            reject
+        }
+    }
+    if input.text == "": Label {
+        x: input.x;
+        width: input.width;
+        height: 100%;
+        text: root.hint;
+        color: Look.haze;
+    }
+}
+
+export component Tick inherits Press {
+    in property <string> text;
+    in-out property <bool> on;
+    callback toggled(bool);
+    label: text;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: on;
+    height: 28px;
+    clicked => {
+        root.on = !root.on;
+        root.toggled(root.on);
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 3px;
+                border-width: root.focused ? 2px : 1px;
+                border-color: root.focused ? Look.ink : root.on ? Look.accent : Look.seam;
+                background: root.on ? Look.accent : Look.hull;
+                if root.on: Glyph { x: 1px; y: 1px; size: 16px; draw: Glyphs.tick; ink: Look.on-accent; }
+            }
+        }
+        Label { text: root.text; horizontal-stretch: 1; }
+    }
+}
+
+/// A button that opens a list: what is chosen, and a strip of colours where it is a theme.
+export component Drop inherits Press {
+    in property <string> text;
+    in property <Strip> strip;
+    in property <bool> has-strip: false;
+    in property <bool> faded: false;
+    in property <bool> bad: false;
+    in property <bool> marked: false;
+    height: 34px;
+    border-radius: 3px;
+    border-width: root.focused ? 2px : 1px;
+    border-color: root.focused ? Look.ink : marked ? Look.accent : root.hover ? Look.haze : Look.seam;
+    background: root.hover ? Look.plate.brighter(10%) : Look.plate;
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 7px;
+        spacing: 9px;
+        if root.has-strip: VerticalLayout {
+            alignment: center;
+            ThemeStrip { colours: root.strip; opacity: root.faded ? 0.35 : 1; }
+        }
+        Label {
+            text: root.text;
+            color: root.bad ? Look.bad : root.faded ? Look.haze : Look.ink;
+            horizontal-stretch: 1;
+            min-width: 20px;
+        }
+        VerticalLayout {
+            alignment: center;
+            Glyph { size: 14px; draw: Glyphs.down; }
+        }
+    }
+}

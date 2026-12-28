@@ -1,0 +1,49 @@
+# The Flatpak, from the release's archive unpacked in packaging/flatpak-files (packaging/flatpak.sh does all of it).
+id: io.github.fenris159.EDUP-Shipyard
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: edup-shipyard
+finish-args:
+  # Files can only be dropped on an X11 window, so it is one on Wayland too.
+  - --socket=x11
+  - --share=ipc
+  # The Frontier login and the fleet.
+  - --share=network
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # "Start with the computer".
+  - --filesystem=xdg-config/autostart:create
+  # Themes to drop on the window.
+  - --filesystem=xdg-download:ro
+  # Where Steam, Heroic, Legendary, Lutris, Bottles and Wine keep the game and its Windows folders. The themes are in the latter.
+  - --filesystem=xdg-data/Steam
+  - --filesystem=~/.steam
+  - --filesystem=~/.var/app/com.valvesoftware.Steam
+  - --filesystem=~/snap/steam
+  - --filesystem=xdg-config/heroic:ro
+  - --filesystem=~/.var/app/com.heroicgameslauncher.hgl
+  - --filesystem=xdg-config/legendary:ro
+  - --filesystem=xdg-data/com.epicgames.eglv2
+  - --filesystem=xdg-config/lutris:ro
+  - --filesystem=xdg-data/lutris
+  - --filesystem=~/.var/app/net.lutris.Lutris
+  - --filesystem=xdg-data/bottles
+  - --filesystem=~/.var/app/com.usebottles.bottles
+  - --filesystem=~/.wine
+  - --filesystem=~/Games
+  - --filesystem=/mnt
+  - --filesystem=/media
+  - --filesystem=/run/media
+modules:
+  - name: edup-shipyard
+    buildsystem: simple
+    build-commands:
+      - install -d /app/share
+      - cp -r bin /app/
+      - cp -r share/applications share/doc share/icons share/metainfo /app/share/
+      - sed -i -E 's|^((Try)?Exec=)/usr/bin/|\1|' /app/share/applications/*.desktop
+      - install -Dm644 share/doc/edup-shipyard/OFL.txt -t /app/share/licenses/io.github.fenris159.EDUP-Shipyard
+    sources:
+      - type: dir
+        path: flatpak-files
