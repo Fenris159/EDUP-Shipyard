@@ -55,6 +55,8 @@ Installs of the game are found by themselves. If one is not, choose its folder i
 
 - It writes `hud-custom.json` and the themes in `hud-presets`, both in edup-next's own folder. Your other HUD settings stay as they are.
 - It reads the game's journal. It writes nothing into the game's folder and does not touch the running game.
+- It asks GitHub for the number of the newest release, at the start and every six hours, and tells you when there is a new one. It sends nothing
+  about you or your game and installs nothing. You can switch it off in the settings. Only **Link Frontier Fleet** uses the network otherwise.
 - Its own files are in `%APPDATA%\EDUP-Shipyard` or `~/.config/edup-shipyard`.
 
 ## Build

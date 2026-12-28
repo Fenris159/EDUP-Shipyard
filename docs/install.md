@@ -14,6 +14,9 @@ EDUP-Shipyard needs Elite Dangerous with [edup-next](https://github.com/characte
 All are for 64-bit x86 computers. On Linux, choose one of them: two installed at once would both offer to open the link that Frontier's
 login ends with.
 
+The program tells you when there is a new version: with a bell beside the settings gear, and with a dot on the tray icon. To update, get the new
+file from the release page and install it the same way.
+
 ## Windows
 
 There is no installer. Put the file in a folder where it can stay, for example `%LOCALAPPDATA%\Programs\EDUP-Shipyard`, and start it.

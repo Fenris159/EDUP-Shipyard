@@ -115,7 +115,7 @@ fn main() {
     let ink = [0xff, 0xff, 0xff];
     main.global::<Look>().set_accent(accent);
     main.global::<Look>().set_on_accent(Color::from_rgb_u8(ink[0], ink[1], ink[2]));
-    main.set_mark(pictures::mark([0x2f, 0x86, 0xc8], [0x14, 0x19, 0x1b], (30.0 * scale) as usize));
+    main.set_mark(pictures::mark([0x2f, 0x86, 0xc8], [0x14, 0x19, 0x1b], (30.0 * scale) as usize, false));
     main.set_status("Night Harbour is loaded for Long Way Home.".into());
     main.set_unsaved(2);
     let yard = main.global::<Yard>();
@@ -135,6 +135,11 @@ fn main() {
     shot.click(600.0, 200.0);
     shot.save("picker");
     shot.click(300.0, 690.0);
+    main.set_own_version("1.0".into());
+    main.set_update("1.1".into());
+    main.set_news(true);
+    shot.save("news");
+    main.set_news(false);
     main.set_tab(1);
     let t = main.global::<Themes>();
     let head = |name: &str, note: &str, group, open| ThemeRow { head: true, open, group, name: name.into(), note: note.into(), ..Default::default() };
@@ -188,10 +193,11 @@ fn main() {
     shot.save("convert-targets");
 
     let settings = SettingsWindow::new().unwrap();
-    let shot = Shot::new(&folder, (780, 470), scale);
+    let shot = Shot::new(&folder, (780, 506), scale);
     settings.global::<Look>().set_accent(accent);
     settings.set_start_with_computer(true);
     settings.set_minimise_to_tray(true);
+    settings.set_updates(true);
     let place = |store: &str, path: &str, note: &str, bad| Folder { store: store.into(), path: path.into(), note: note.into(), bad, manual: false };
     settings.set_folders(model(vec![
         place("Frontier", "", "Not found on this computer.", false),

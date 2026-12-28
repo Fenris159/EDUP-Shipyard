@@ -1,9 +1,11 @@
 mod detect;
 mod fleet;
 pub mod frontier;
+mod http;
 mod journal;
 #[cfg(windows)]
 mod registry;
+pub mod release;
 
 pub use detect::{Install, Store, check_game_folder, find_installs};
 pub use fleet::{Entry, Fleet};

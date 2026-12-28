@@ -7,7 +7,7 @@ use linux as os;
 #[cfg(windows)]
 use windows as os;
 
-use crate::{Ship, Source, symbol};
+use crate::{Ship, Source, http, symbol};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -305,33 +305,16 @@ impl Client {
         vault: Vault,
         timeout: Duration,
     ) -> Self {
-        #[expect(
-            deprecated,
-            reason = "ring keeps the MinGW build small without an external CMake toolchain."
-        )]
-        let tls = ureq::tls::TlsConfig::builder()
-            .unversioned_rustls_crypto_provider(rustls::crypto::ring::default_provider().into())
-            .build();
-        let http = ureq::Agent::config_builder()
-            .tls_config(tls)
-            .proxy(None)
-            .user_agent(concat!("EDCD-EDUPShipyard-", env!("CARGO_PKG_VERSION")))
-            .timeout_global(Some(timeout))
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .https_only(
-                !(cfg!(test)
-                    && [
-                        &endpoints.authorize,
-                        &endpoints.token,
-                        &endpoints.profile,
-                        &endpoints.website,
-                    ]
-                    .iter()
-                    .all(|url| url.starts_with("http://127.0.0.1:"))),
-            )
-            .build()
-            .into();
+        let https_only = !(cfg!(test)
+            && [
+                &endpoints.authorize,
+                &endpoints.token,
+                &endpoints.profile,
+                &endpoints.website,
+            ]
+            .iter()
+            .all(|url| url.starts_with("http://127.0.0.1:")));
+        let http = http::agent(timeout, https_only);
         Self {
             endpoints,
             id,

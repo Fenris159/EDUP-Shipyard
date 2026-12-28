@@ -41,5 +41,8 @@ so does the code (`APP_ID`).
 To publish on the AUR: with an account there and its SSH key, clone `ssh://aur@aur.archlinux.org/edup-shipyard-bin.git`, copy in the
 `PKGBUILD` and `.SRCINFO` from the release's `-aur.tar.gz`, commit and push. Do the same after each release.
 
+As of December 2026 the AUR takes no new accounts, and Arch gives no date for when it will again. Until then, someone with an account can
+publish it, and Arch users install the release's `.pkg.tar.zst`.
+
 Flathub builds from source on its own servers. It would take a manifest that builds the program with the Rust extension of the SDK instead of
 `packaging/io.github.fenris159.EDUP-Shipyard.yml`.

@@ -2,6 +2,11 @@
 
 One section per version, the newest first. The release on GitHub and the app managers show it as it is here ([docs/releasing.md](docs/releasing.md)).
 
+## 1.1 (2026-12-28)
+
+- **Tells you about new versions.** A bell appears beside the settings gear and swings now and then until you have looked at it. It opens a panel with a button to the release page. When the window is closed, the tray icon gets a light dot, and its menu a line with the new version.
+- For this the program asks GitHub at the start and every six hours. It downloads and installs nothing by itself. You can switch it off in the settings.
+
 ## 1.0 (2026-12-28)
 
 The first release. It needs edup-next 0.1.0-alpha.10 or newer. Themes can also have colours for single parts of the HUD, which alpha.10 does not know yet: it leaves those out and shows the rest.

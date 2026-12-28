@@ -5,7 +5,7 @@ use crate::{
     pictures::{self, Pictures},
     system::{self, Message},
 };
-use shipyard_game::{Store, Vehicle as Craft};
+use shipyard_game::{Store, Vehicle as Craft, release};
 use shipyard_hud::{Mode, Primary, Slots, Swatches, builtin};
 use slint::{
     BackendSelector, CloseRequestResponse, Color, ComponentHandle, Global, Model, ModelRc, SharedString, Timer, VecModel,
@@ -108,6 +108,7 @@ pub fn run(in_tray: bool) -> Result<(), slint::PlatformError> {
 
     let tray = Tray::new()?;
     tray.on_show(|| later(show_main));
+    tray.on_news(|| later(show_news));
     tray.on_leave(|| {
         let _ = slint::quit_event_loop();
     });
@@ -116,7 +117,7 @@ pub fn run(in_tray: bool) -> Result<(), slint::PlatformError> {
             with(|ui| ui.report(report));
         });
     });
-    let stock = Badge { cockpit: builtin()[0].swatches().cockpit, text: "EDUP-Shipyard".into() };
+    let stock = Badge { cockpit: builtin()[0].swatches().cockpit, text: "EDUP-Shipyard".into(), update: None };
     let ui = Ui {
         remote,
         tray,
@@ -253,10 +254,22 @@ impl Ui {
     }
 
     fn badge(&mut self, badge: Badge) {
-        self.tray.set_state(badge.text.as_str().into());
-        self.tray.set_mark(pictures::mark(accent(badge.cockpit), INK, 64));
+        let news = badge.update.as_ref();
+        let version = news.map(|u| u.version.as_str()).unwrap_or_default();
+        let hint = if version.is_empty() { badge.text.clone() } else { format!("{} (version {version} is available)", badge.text) };
+        self.tray.set_state(hint.into());
+        self.tray.set_update(version.into());
+        self.tray.set_mark(pictures::mark(accent(badge.cockpit), INK, 64, news.is_some_and(|u| !u.seen)));
         self.badge = badge;
         self.colours();
+        self.show_update();
+    }
+
+    fn show_update(&self) {
+        let Some(main) = &self.main else { return };
+        let update = self.badge.update.as_ref();
+        main.window.set_update_seen(update.is_some_and(|u| u.seen));
+        main.window.set_update(update.map(|u| u.version.as_str()).unwrap_or_default().into());
     }
 
     fn colours(&self) {
@@ -264,7 +277,7 @@ impl Ui {
         if let Some(main) = &self.main {
             dress(&Look::get(&main.window), cockpit);
             let size = (30.0 * main.window.window().scale_factor()).round() as usize;
-            main.window.set_mark(pictures::mark(accent(cockpit), INK, size));
+            main.window.set_mark(pictures::mark(accent(cockpit), INK, size, false));
         }
         if let Some(window) = &self.settings {
             dress(&Look::get(window), cockpit);
@@ -467,6 +480,7 @@ impl Ui {
         window.set_start_with_computer(system::autostart());
         window.set_start_in_tray(view.config.start_in_tray);
         window.set_minimise_to_tray(view.config.to_tray);
+        window.set_updates(view.config.updates);
         window.set_note(if view.notice.bad { view.notice.text.as_str().into() } else { "".into() });
     }
 
@@ -769,6 +783,19 @@ fn show_main() {
     });
     window.on_frontier(|| later(show_frontier));
     window.on_settings(|| later(show_settings));
+    window.set_own_version(release::own().into());
+    window.on_news_opened(|| send(Command::UpdateSeen));
+    window.on_open_release(|| {
+        if system::browse(release::PAGE).is_err() {
+            with(|ui| {
+                if let Some(main) = &ui.main {
+                    main.window.set_status(format!("No browser could be opened. The page is {}", release::PAGE).into());
+                    main.window.set_status_bad(true);
+                    main.window.set_status_action("".into());
+                }
+            });
+        }
+    });
     window.window().on_close_requested(|| {
         let keep = with(|ui| {
             let to_tray = ui.view.as_ref().is_none_or(|v| v.config.to_tray);
@@ -797,9 +824,21 @@ fn show_main() {
     with(|ui| {
         ui.main = Some(Main { window, pictures, vehicles, drops: Vec::new(), warned: false });
         ui.colours();
+        ui.show_update();
         ui.show_all();
         ui.show_conversion();
         ui.watch();
+    });
+}
+
+/// The window with the news of the new version open, from the tray's menu.
+fn show_news() {
+    show_main();
+    with(|ui| {
+        if let Some(main) = &ui.main {
+            main.window.set_news(true);
+            ui.remote.send(Command::UpdateSeen);
+        }
     });
 }
 
@@ -877,7 +916,10 @@ fn show_settings() {
         Ok(window) => window,
         Err(error) => return failed(error),
     };
-    window.on_changed_start(|with_computer, start_in_tray, to_tray| {
+    let weak = window.as_weak();
+    window.on_changed_start(move || {
+        let Some(window) = weak.upgrade() else { return };
+        let with_computer = window.get_start_with_computer();
         if system::autostart() != with_computer
             && let Err(error) = system::set_autostart(with_computer)
         {
@@ -888,7 +930,7 @@ fn show_settings() {
                 }
             });
         }
-        send(Command::Options { start_in_tray, to_tray });
+        send(Command::Options { start_in_tray: window.get_start_in_tray(), to_tray: window.get_minimise_to_tray(), updates: window.get_updates() });
     });
     window.on_browse(|i| {
         dialog(move |remote| {

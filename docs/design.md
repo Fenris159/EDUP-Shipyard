@@ -21,9 +21,13 @@ Red `#e8604c` is only for what is bad (delete, a broken file), green `#7cc58a` o
 cockpit displays: 13 px for reading, 15 px bold for names, 12 px for second lines. No capitals for labels, no shadows, 3 px corners on
 what can be pressed and none on what cannot.
 
+**News is a bell, not a popup.** When there is a new version, a bell in the accent colour appears beside the gear. It swings for a second when the
+window opens and every eight seconds after that, until it was pressed; then it stands still and is grey. In the tray, the icon has a light dot
+for as long. Nothing ever opens by itself: the player may be in a fight.
+
 ```
 +----------------------------------------------------------------------------+
-| [#] EDUP-Shipyard  Shipyard  Theme Manager  Theme Conversion    [Link] [o] |
+| [#] EDUP-Shipyard  Shipyard  Theme Manager Theme Conversion [Link] [!] [o] |
 +----------------------------------------------------------------------------+
 | Find a ship                       Primary       Combat        Analysis     |
 |████████| Krait Phantom           [▮▮▮ Dark  v] [▮▮▮ Same  v] [▮▮▮ Same  v] |

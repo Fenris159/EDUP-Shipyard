@@ -2,15 +2,19 @@
 
 use crate::{config, config::Config};
 use shipyard_edhm::Found;
-use shipyard_game::{Entry, Event, Fleet, Install, Journal, Ship, Store, Vehicle, Waker, frontier};
+use shipyard_game::{Entry, Event, Fleet, Install, Journal, Ship, Store, Vehicle, Waker, frontier, release};
 use shipyard_hud::{Bin, BinItem, Hud, Library, Loaded, Mode, Primary, Slots, Swatches, builtin, plan_sync, run_sync};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     sync::mpsc,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
+
+/// How long after an answer GitHub is asked for a new version again, and how long after none.
+const ASK_AGAIN: Duration = Duration::from_secs(6 * 60 * 60);
+const ASK_AFTER_FAILURE: Duration = Duration::from_secs(15 * 60);
 
 pub enum Command {
     /// A window opened or closed: only then is there anyone to tell about all of it.
@@ -31,7 +35,10 @@ pub enum Command {
     Options {
         start_in_tray: bool,
         to_tray: bool,
+        updates: bool,
     },
+    /// The player has looked at the news of the new version.
+    UpdateSeen,
     Folder(Store, Option<PathBuf>),
     Link,
     Callback(String),
@@ -44,6 +51,7 @@ pub enum Command {
     Linking(Result<frontier::Pending, String>),
     Fleet(Result<frontier::Profile, String>, Result<frontier::Status, String>),
     Unlinked(Result<(), String>),
+    Newer(Result<Option<String>, String>),
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -131,11 +139,19 @@ pub struct Done {
     pub lines: Vec<(i32, String, String)>,
 }
 
+/// A release that is newer than this program.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Update {
+    pub version: String,
+    pub seen: bool,
+}
+
 /// Always sent when it changes: the tray lives on this.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Badge {
     pub cockpit: [u8; 3],
     pub text: String,
+    pub update: Option<Update>,
 }
 
 /// Everything a window shows. Sent only while one is open.
@@ -198,6 +214,10 @@ struct Worker {
     /// The program's own folder.
     home: PathBuf,
     find: Finder,
+    newer: Newer,
+    /// When to ask that next.
+    ask: Instant,
+    update: Option<String>,
     remote: Remote,
     report: Box<dyn Fn(Report) + Send>,
     config: Config,
@@ -222,18 +242,19 @@ struct Worker {
 
 /// Starts the worker. `report` is called on its thread.
 pub fn start(report: impl Fn(Report) + Send + 'static) -> Remote {
-    start_with(config::folder(), Box::new(shipyard_game::find_installs), report)
+    start_with(config::folder(), Box::new(shipyard_game::find_installs), release::newer, report)
 }
 
 type Finder = Box<dyn Fn(&BTreeMap<Store, PathBuf>) -> Vec<Install> + Send>;
+type Newer = fn() -> Result<Option<String>, String>;
 
-fn start_with(home: PathBuf, find: Finder, report: impl Fn(Report) + Send + 'static) -> Remote {
+fn start_with(home: PathBuf, find: Finder, newer: Newer, report: impl Fn(Report) + Send + 'static) -> Remote {
     let (send, receive) = mpsc::channel();
     let remote = Remote { send, waker: Waker::new() };
     let own = remote.clone();
     std::thread::Builder::new()
         .name("worker".into())
-        .spawn(move || Worker::new(home, find, own, Box::new(report)).run(receive))
+        .spawn(move || Worker::new(home, find, newer, own, Box::new(report)).run(receive))
         .expect("the system can start a thread");
     remote
 }
@@ -280,7 +301,7 @@ fn group(installs: &[Install], state: &Path) -> Vec<Folder> {
 }
 
 impl Worker {
-    fn new(home: PathBuf, find: Finder, remote: Remote, report: Box<dyn Fn(Report) + Send>) -> Self {
+    fn new(home: PathBuf, find: Finder, newer: Newer, remote: Remote, report: Box<dyn Fn(Report) + Send>) -> Self {
         let config = Config::open(&home);
         let installs = find(&config.folders);
         let mut notice = Notice::default();
@@ -312,6 +333,9 @@ impl Worker {
             config,
             home,
             find,
+            newer,
+            ask: Instant::now(),
+            update: None,
         }
     }
 
@@ -332,7 +356,7 @@ impl Worker {
             if any {
                 self.tell();
             }
-            let up_to = if self.pending.is_some() { Duration::from_secs(5) } else { Duration::MAX };
+            let up_to = if self.pending.is_some() { Duration::from_secs(5) } else { Duration::MAX }.min(self.ask_for_update());
             let events = self.journal.wait(up_to, &self.remote.waker);
             let expired = self.pending.as_ref().is_some_and(frontier::Pending::expired);
             if expired {
@@ -345,6 +369,20 @@ impl Worker {
                 self.tell();
             }
         }
+    }
+
+    /// Asks for a newer release when it is time to. Returns how long it is until the next time.
+    fn ask_for_update(&mut self) -> Duration {
+        if !self.config.updates {
+            return Duration::MAX;
+        }
+        let now = Instant::now();
+        if now >= self.ask {
+            self.ask = now + ASK_AGAIN;
+            let (remote, newer) = (self.remote.clone(), self.newer);
+            std::thread::spawn(move || remote.send(Command::Newer(newer())));
+        }
+        self.ask - now
     }
 
     fn say(&mut self, text: impl Into<String>) {
@@ -430,7 +468,7 @@ impl Worker {
                 } else if let Primary::Theme(theme) = &slots.primary {
                     self.say(format!("{theme} is loaded for {name}."));
                 } else {
-                    self.say(format!("{name} keeps the HUD as it is."));
+                    self.say(format!("The HUD stays as it is for {name}."));
                 }
             }
         }
@@ -557,10 +595,25 @@ impl Worker {
                     }
                 }
             }
-            Command::Options { start_in_tray, to_tray } => {
+            Command::Options { start_in_tray, to_tray, updates } => {
                 (self.config.start_in_tray, self.config.to_tray) = (start_in_tray, to_tray);
+                if updates != self.config.updates {
+                    self.config.updates = updates;
+                    self.ask = Instant::now();
+                    self.update = None;
+                }
                 self.save_config();
             }
+            Command::UpdateSeen => {
+                if let Some(version) = self.update.clone().filter(|v| *v != self.config.update_seen) {
+                    self.config.update_seen = version;
+                    self.save_config();
+                }
+            }
+            // It may have been switched off while the question was on its way.
+            Command::Newer(Ok(version)) => self.update = version.filter(|_| self.config.updates),
+            // Often there is just no network yet. What was known before stays.
+            Command::Newer(Err(_)) => self.ask = Instant::now() + ASK_AFTER_FAILURE,
             // The system's dialog lends a Flatpak only the chosen folder, and the themes are in another one.
             Command::Folder(_, Some(path)) if shipyard_game::in_flatpak() && (path.starts_with("/run/user") || path.starts_with("/run/flatpak")) => self.fail(format!(
                 "This Flatpak may not read that folder. Allow it in a terminal with “flatpak override --user --filesystem=FOLDER {}”, and start the program again.",
@@ -964,7 +1017,8 @@ impl Worker {
             Some(a) => format!("{}: {theme}", title(&a.vehicle)),
             None => theme,
         };
-        let badge = Badge { cockpit: swatches.cockpit, text };
+        let update = self.update.clone().map(|version| Update { seen: version == self.config.update_seen, version });
+        let badge = Badge { cockpit: swatches.cockpit, text, update };
         if badge != self.badge {
             self.badge = badge.clone();
             (self.report)(Report::Badge(badge));
@@ -1068,6 +1122,10 @@ mod tests {
 
     impl Game {
         fn new(stores: &'static [(Store, &'static str)]) -> Self {
+            Self::with(stores, || Ok(None))
+        }
+
+        fn with(stores: &'static [(Store, &'static str)], newer: Newer) -> Self {
             let root = tempfile::tempdir().unwrap();
             // A row that the settings have, whatever its name is in this version.
             let schema: serde_json::Value = serde_json::from_str(include_str!("../../crates/shipyard-hud/data/schema.json")).unwrap();
@@ -1101,7 +1159,7 @@ mod tests {
             let (send, reports) = mpsc::channel();
             let at = root.path().to_owned();
             let find = move |_: &BTreeMap<Store, PathBuf>| stores.iter().map(|&(store, folder)| install(&at, store, folder)).collect();
-            let remote = start_with(root.path().join("home"), Box::new(find), move |report| drop(send.send(report)));
+            let remote = start_with(root.path().join("home"), Box::new(find), newer, move |report| drop(send.send(report)));
             remote.send(Command::Watched(true));
             Self { root, journal, reports, remote }
         }
@@ -1116,6 +1174,17 @@ mod tests {
             loop {
                 match self.reports.recv_timeout(end.saturating_duration_since(Instant::now())) {
                     Ok(Report::View(view)) if until(&view) => return *view,
+                    Ok(_) => {}
+                    Err(_) => panic!("not seen: {what}"),
+                }
+            }
+        }
+
+        fn badge(&self, what: &str, until: impl Fn(&Badge) -> bool) -> Badge {
+            let end = Instant::now() + Duration::from_secs(10);
+            loop {
+                match self.reports.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                    Ok(Report::Badge(badge)) if until(&badge) => return badge,
                     Ok(_) => {}
                     Err(_) => panic!("not seen: {what}"),
                 }
@@ -1283,10 +1352,10 @@ mod tests {
     fn two_installs_of_one_store_are_two() {
         let game = Game::new(&[(Store::Frontier, "a"), (Store::Frontier, "b")]);
         game.view("the first", |v| v.aboard.is_some());
-        game.log_in("b", 2, "F1", "python_nx");
+        game.log_in("b", 2, "F1", "cutter");
         // The commander is known a moment before the ship is: only the ship says which install is played.
-        game.view("the second", |v| v.commander == "F1" && v.notice.text.contains("keeps the HUD"));
-        game.remote.send(Command::Save(vec![(ship(7, "python_nx"), theme("Dawn", None))]));
+        game.view("the second", |v| v.commander == "F1" && v.notice.text == "The HUD stays as it is for your Imperial Cutter.");
+        game.remote.send(Command::Save(vec![(ship(7, "cutter"), theme("Dawn", None))]));
         game.wait_for("b", "Dawn");
         assert_eq!(game.loaded("a"), serde_json::Value::Null);
     }
@@ -1324,5 +1393,33 @@ mod tests {
         game.remote.send(Command::Act(Action::Undo));
         game.view("the return", |v| v.notice.text.starts_with("Put back"));
         assert_eq!(game.loaded("a")["params"], before);
+    }
+
+    #[test]
+    fn a_new_version_is_told_until_it_was_looked_at() {
+        let game = Game::with(&[(Store::Steam, "steam")], || Ok(Some("9.1".into())));
+        // The tray has it without a window.
+        game.remote.send(Command::Watched(false));
+        let news = |seen| Some(Update { version: "9.1".into(), seen });
+        game.badge("the new version", |b| b.update == news(false));
+        game.remote.send(Command::UpdateSeen);
+        game.badge("that it was looked at", |b| b.update == news(true));
+        let config = Config::open(&game.root.path().join("home"));
+        assert_eq!((config.update_seen.as_str(), config.updates), ("9.1", true));
+        let options = |updates| Command::Options { start_in_tray: true, to_tray: true, updates };
+        game.remote.send(options(false));
+        game.badge("nothing, as it is switched off", |b| b.update.is_none());
+        assert!(!Config::open(&game.root.path().join("home")).updates);
+        // Switched on again it asks at once, and remembers what was looked at.
+        game.remote.send(options(true));
+        game.badge("the version again", |b| b.update == news(true));
+    }
+
+    #[test]
+    fn no_answer_about_versions_is_no_trouble() {
+        let game = Game::with(&[(Store::Steam, "steam")], || Err("no network".into()));
+        game.write(r#""event":"ShipyardSwap","ShipType":"cutter","ShipID":9,"StoreOldShip":"python_nx","StoreShipID":7"#);
+        let view = game.view("the second ship", |v| v.aboard == Some(ship(9, "cutter")));
+        assert!(!view.notice.bad);
     }
 }

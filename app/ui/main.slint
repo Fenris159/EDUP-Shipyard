@@ -1,7 +1,7 @@
 import "../assets/fonts/B612-Regular.ttf";
 import "../assets/fonts/B612-Bold.ttf";
 import { Look, Folder } from "types.slint";
-import { Button, Drop, Field, Glyph, Glyphs, IconButton, Label, Press, Tick } from "parts.slint";
+import { Bell, Button, Drop, Field, Glyph, Glyphs, IconButton, Label, Press, Tick } from "parts.slint";
 import { ShipyardTab, Picker, Yard } from "shipyard.slint";
 import { ThemesTab, Themes } from "themes.slint";
 import { ConvertTab, Convert } from "convert.slint";
@@ -46,6 +46,13 @@ export component MainWindow inherits Window {
     callback frontier;
     callback settings;
     callback switched(int);
+    /// The version of a newer release, or nothing.
+    in property <string> update;
+    in property <bool> update-seen;
+    in property <string> own-version;
+    in-out property <bool> news: false;
+    callback news-opened;
+    callback open-release;
     property <length> pick-x;
     property <length> pick-y;
     property <bool> picking;
@@ -69,6 +76,14 @@ export component MainWindow inherits Window {
                 Rectangle { horizontal-stretch: 1; }
                 VerticalLayout { alignment: center; Button { text: root.linked ? "Frontier Fleet" : "Link Frontier Fleet"; clicked => { root.frontier(); } } }
                 Rectangle { width: 6px; }
+                if root.update != "": VerticalLayout {
+                    alignment: center;
+                    Bell {
+                        label: "Version " + root.update + " is available";
+                        ringing: !root.update-seen;
+                        clicked => { root.news = true; root.news-opened(); }
+                    }
+                }
                 VerticalLayout { alignment: center; IconButton { draw: Glyphs.gear; label: "Settings"; clicked => { root.settings(); } } }
             }
         }
@@ -105,6 +120,40 @@ export component MainWindow inherits Window {
         at-y: root.pick-y;
         closed => { root.picking = false; }
     }
+    if root.news && root.update != "": FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                root.news = false;
+                return accept;
+            }
+            reject
+        }
+        TouchArea { clicked => { root.news = false; } scroll-event(e) => { accept } }
+        Rectangle {
+            x: parent.width - self.width - 10px;
+            y: 50px;
+            width: 340px;
+            height: news-lines.preferred-height;
+            background: Look.plate;
+            border-width: 1px;
+            border-color: Look.haze;
+            TouchArea { }
+            news-lines := VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Label { text: "Version " + root.update + " is available"; font-size: Look.name; font-weight: 700; }
+                Label { text: "You have " + root.own-version + ". The release page on GitHub says what is new and has the downloads."; color: Look.haze; wrap: word-wrap; }
+                HorizontalLayout {
+                    padding-top: 4px;
+                    spacing: 10px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Button { text: "Later"; clicked => { root.news = false; } }
+                    Button { text: "Open release page"; main: true; clicked => { root.news = false; root.open-release(); } }
+                }
+            }
+        }
+    }
     if root.placing: Rectangle {
         TouchArea { clicked => { root.placing = false; } }
         Rectangle {
@@ -136,13 +185,14 @@ export component SettingsWindow inherits Window {
     default-font-family: "B612";
     default-font-size: 13px;
     width: 780px;
-    height: 470px;
+    height: 506px;
     in-out property <bool> start-with-computer;
     in-out property <bool> start-in-tray;
     in-out property <bool> minimise-to-tray;
+    in-out property <bool> updates;
     in property <[Folder]> folders;
     in property <string> note;
-    callback changed-start(bool, bool, bool);
+    callback changed-start;
     callback browse(int);
     callback automatic(int);
     callback typed(int, string);
@@ -151,9 +201,10 @@ export component SettingsWindow inherits Window {
         padding: 20px;
         spacing: 8px;
         Label { text: "Start and background"; font-size: Look.name; font-weight: 700; height: 24px; }
-        Tick { text: "Start when the computer starts"; on <=> root.start-with-computer; toggled => { root.changed-start(root.start-with-computer, root.start-in-tray, root.minimise-to-tray); } }
-        Tick { text: "Minimized to the tray when it starts with the computer"; on <=> root.start-in-tray; toggled => { root.changed-start(root.start-with-computer, root.start-in-tray, root.minimise-to-tray); } }
-        Tick { text: "Minimizing or closing the window leaves it in the tray, changing themes"; on <=> root.minimise-to-tray; toggled => { root.changed-start(root.start-with-computer, root.start-in-tray, root.minimise-to-tray); } }
+        Tick { text: "Start when the computer starts"; on <=> root.start-with-computer; toggled => { root.changed-start(); } }
+        Tick { text: "Minimized to the tray when it starts with the computer"; on <=> root.start-in-tray; toggled => { root.changed-start(); } }
+        Tick { text: "Minimizing or closing the window leaves it in the tray, changing themes"; on <=> root.minimise-to-tray; toggled => { root.changed-start(); } }
+        Tick { text: "Tell me when there is a new version. GitHub is asked at the start and every six hours"; on <=> root.updates; toggled => { root.changed-start(); } }
         Rectangle { height: 8px; }
         Label { text: "Game folders"; font-size: Look.name; font-weight: 700; height: 24px; }
         for folder[i] in root.folders: VerticalLayout {
@@ -229,7 +280,9 @@ export component FrontierWindow inherits Window {
 export component Tray inherits SystemTrayIcon {
     in property <image> mark;
     in property <string> state;
+    in property <string> update;
     callback show;
+    callback news;
     callback leave;
     icon: root.mark;
     title: "EDUP-Shipyard";
@@ -237,6 +290,7 @@ export component Tray inherits SystemTrayIcon {
     clicked => { root.show(); }
     Menu {
         MenuItem { title: "Open EDUP-Shipyard"; activated => { root.show(); } }
+        if root.update != "": MenuItem { title: "Version " + root.update + " is available"; activated => { root.news(); } }
         MenuItem { title: "Quit"; activated => { root.leave(); } }
     }
 }

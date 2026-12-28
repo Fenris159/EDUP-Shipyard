@@ -16,6 +16,10 @@ pub struct Config {
     pub start_in_tray: bool,
     /// Minimizing and closing the window leave the program in the tray.
     pub to_tray: bool,
+    /// Whether to ask GitHub for new versions.
+    pub updates: bool,
+    /// The new version the player has looked at: it asks for no more attention.
+    pub update_seen: String,
     /// Game folders the player chose; the others are detected.
     pub folders: BTreeMap<Store, PathBuf>,
     /// Commanders' names by their Frontier ID.
@@ -30,6 +34,8 @@ impl Default for Config {
         Self {
             start_in_tray: true,
             to_tray: true,
+            updates: true,
+            update_seen: String::new(),
             folders: BTreeMap::new(),
             commanders: BTreeMap::new(),
             commander: String::new(),

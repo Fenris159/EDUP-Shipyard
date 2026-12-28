@@ -234,12 +234,21 @@ impl Client {
 }
 ```
 
+**New versions** (`release`): one `HEAD` request for `github.com/Fenris159/EDUP-Shipyard/releases/latest`, whose redirect names the newest
+release's tag, `v1.1`. Nothing is loaded, no address from the answer is ever opened, and drafts and previews are left out by GitHub. Newer is
+decided by the numbers. Anything else in the answer is an error, and an error is no news and is not shown.
+
 ### 3.4 `app`
 
 One worker thread owns `Journal`, `Fleet` and the `Hud`s and does all file work; the window thread only shows. In the tray there is no
 window object at all: it is made when opened and dropped when closed. A second start shows the first one's window and hands it a
 `edupshipyard://` link. Software rendering that redraws only what changed: no graphics memory is taken from the game.
 See docs/design.md.
+
+The worker asks for a new version at the start, six hours after an answer and fifteen minutes after none, on a thread of its own, unless the
+player has switched it off. `update_seen` in `config.json` is the version whose news was opened: it asks for no more attention, after a
+restart either. There is no updater: packages belong to the system's package manager, and replacing a running program is the riskiest thing a
+small one can do.
 
 ## 4. Quality
 

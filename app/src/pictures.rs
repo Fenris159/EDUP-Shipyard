@@ -89,14 +89,27 @@ fn find(model: &str) -> (&'static str, &'static [u8]) {
     known(model).or_else(|| known("unknown")).expect("built-in picture")
 }
 
-/// The mark on a tile of the given colour.
-pub fn mark(tile: [u8; 3], ink: [u8; 3], size: usize) -> Image {
+/// The mark on a tile of the given colour, with a light dot in its corner where there is news.
+pub fn mark(tile: [u8; 3], ink: [u8; 3], size: usize, news: bool) -> Image {
     let (w, h, data) = decode(include_bytes!("../assets/icon/tray.png"));
     let small = resize(&data, (w, h), (size, size), 4);
     let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(size as u32, size as u32);
     for (to, from) in buffer.make_mut_slice().iter_mut().zip(small.as_chunks::<4>().0) {
         let mix = |i: usize| ((tile[i] as u32 * (255 - from[0] as u32) + ink[i] as u32 * from[0] as u32) / 255) as u8;
         *to = Rgba8Pixel { r: mix(0), g: mix(1), b: mix(2), a: from[3] };
+    }
+    if news {
+        let (radius, ring) = (size as f32 * 0.19, size as f32 * 0.27);
+        for (i, to) in buffer.make_mut_slice().iter_mut().enumerate() {
+            let (x, y) = ((i % size) as f32 + 0.5, (i / size) as f32 + 0.5);
+            let away = (x - (size as f32 - ring)).hypot(y - ring);
+            // The ring keeps the dot apart from a tile of any colour.
+            for (reach, colour) in [(ring, ink), (radius, [0xe9, 0xed, 0xea])] {
+                let cover = (reach + 0.5 - away).clamp(0.0, 1.0);
+                let mix = |old: u8, new: u8| (old as f32 + (new as f32 - old as f32) * cover) as u8;
+                *to = Rgba8Pixel { r: mix(to.r, colour[0]), g: mix(to.g, colour[1]), b: mix(to.b, colour[2]), a: mix(to.a, 255) };
+            }
+        }
     }
     Image::from_rgba8(buffer)
 }

@@ -113,6 +113,74 @@ export component IconButton inherits Press {
     }
 }
 
+/// A bell that swings now and then until it was looked at.
+export component Bell inherits Press {
+    in property <bool> ringing;
+    property <float> swings: 0;
+    animate swings { duration: 1200ms; easing: linear; }
+    property <float> left: 1 - (swings - floor(swings));
+    // Three times to and fro, less and less. A whole number of swings is at rest.
+    property <angle> turn: 20deg * left * sin(swings * 3 * 360deg);
+    property <float> c: cos(turn);
+    property <float> s: sin(turn);
+    // It hangs from the point 10, 3. The software renderer does not turn anything, so its outline is drawn turned.
+    pure function to-x(x: float, y: float) -> float { 10 + (x - 10) * c - (y - 3) * s }
+    pure function to-y(x: float, y: float) -> float { 3 + (x - 10) * s + (y - 3) * c }
+    property <float> lag: -4 * left * sin(swings * 3 * 360deg);
+    width: 32px;
+    height: 32px;
+    border-radius: 3px;
+    border-width: root.focused ? 2px : 0px;
+    border-color: Look.ink;
+    background: root.hover ? Look.seam : transparent;
+    init => { if (root.ringing) { root.swings += 1; } }
+    Timer { interval: 8s; running: root.ringing; triggered => { root.swings += 1; } }
+    Path {
+        x: 7px;
+        y: 7px;
+        width: 18px;
+        height: 18px;
+        viewbox-width: 20;
+        viewbox-height: 20;
+        stroke: root.hover ? Look.ink : root.ringing ? Look.accent : Look.haze;
+        stroke-width: 1.6px;
+        fill: transparent;
+        MoveTo { x: root.to-x(10, 4.5); y: root.to-y(10, 4.5); }
+        LineTo { x: root.to-x(10, 2.6); y: root.to-y(10, 2.6); }
+        MoveTo { x: root.to-x(4.4, 14.8); y: root.to-y(4.4, 14.8); }
+        LineTo { x: root.to-x(15.6, 14.8); y: root.to-y(15.6, 14.8); }
+        LineTo { x: root.to-x(14.2, 12.6); y: root.to-y(14.2, 12.6); }
+        LineTo { x: root.to-x(14.2, 9); y: root.to-y(14.2, 9); }
+        CubicTo {
+            control-1-x: root.to-x(14.2, 6.2);
+            control-1-y: root.to-y(14.2, 6.2);
+            control-2-x: root.to-x(12.4, 4.5);
+            control-2-y: root.to-y(12.4, 4.5);
+            x: root.to-x(10, 4.5);
+            y: root.to-y(10, 4.5);
+        }
+        CubicTo {
+            control-1-x: root.to-x(7.6, 4.5);
+            control-1-y: root.to-y(7.6, 4.5);
+            control-2-x: root.to-x(5.8, 6.2);
+            control-2-y: root.to-y(5.8, 6.2);
+            x: root.to-x(5.8, 9);
+            y: root.to-y(5.8, 9);
+        }
+        LineTo { x: root.to-x(5.8, 12.6); y: root.to-y(5.8, 12.6); }
+        Close { }
+        MoveTo { x: root.to-x(8.2 + root.lag, 17); y: root.to-y(8.2 + root.lag, 17); }
+        CubicTo {
+            control-1-x: root.to-x(8.8 + root.lag, 18.3);
+            control-1-y: root.to-y(8.8 + root.lag, 18.3);
+            control-2-x: root.to-x(11.2 + root.lag, 18.3);
+            control-2-y: root.to-y(11.2 + root.lag, 18.3);
+            x: root.to-x(11.8 + root.lag, 17);
+            y: root.to-y(11.8 + root.lag, 17);
+        }
+    }
+}
+
 /// Seven of a theme's own colours, always in the same order.
 export component ThemeStrip inherits Rectangle {
     in property <Strip> colours;
