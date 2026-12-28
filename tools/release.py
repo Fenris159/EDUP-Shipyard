@@ -92,11 +92,14 @@ def check(tag=None):
 
 
 def debian():
-    for v, day, notes in changelog():
+    entries = changelog()
+    for i, (v, day, notes) in enumerate(entries):
         print(f"edup-shipyard ({v}) stable; urgency=medium\n")
         for text in blocks(notes):
             print(textwrap.fill(text.removeprefix("- ").replace("`", ""), 78, initial_indent="  * ", subsequent_indent="    "))
-        date = datetime.datetime.fromisoformat(day + "T12:00:00+00:00")
+        # Debian wants every version later than the one before it, also when both are of one day.
+        earlier = sum(other == day for _, other, _ in entries[i + 1 :])
+        date = datetime.datetime.fromisoformat(day + "T12:00:00+00:00") + datetime.timedelta(minutes=earlier)
         print(f"\n -- Fenris159 <Fenris159@users.noreply.github.com>  {email.utils.format_datetime(date)}\n")
 
 
