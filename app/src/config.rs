@@ -73,7 +73,7 @@ impl Config {
             let mut file = fs::File::create(&temporary)?;
             file.write_all(&serde_json::to_vec_pretty(self)?)?;
             file.sync_all()?;
-            fs::rename(&temporary, folder.join("config.json"))
+            shipyard_files::patiently(|| fs::rename(&temporary, folder.join("config.json")))
         };
         save().map_err(|e| format!("Settings could not be saved in {}: {e}", folder.display()))
     }

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/shipyard-hud", "crates/shipyard-edhm", "crates/shipyard-game", "app"]
+members = ["crates/shipyard-files", "crates/shipyard-hud", "crates/shipyard-edhm", "crates/shipyard-game", "app"]
 
 [workspace.package]
 version = "1.1.0"
@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+shipyard-files = { path = "crates/shipyard-files" }
 shipyard-hud = { path = "crates/shipyard-hud" }
 shipyard-edhm = { path = "crates/shipyard-edhm" }
 shipyard-game = { path = "crates/shipyard-game" }

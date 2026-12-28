@@ -43,13 +43,16 @@ player chose and numbers the player set stay. A preset **without** it is a whole
 
 | Crate | Does |
 |---|---|
+| `crates/shipyard-files` | waits while Windows refuses a file that another program has open |
 | `crates/shipyard-hud` | reads and writes looks and themes, the theme library of a data folder, sync |
 | `crates/shipyard-edhm` | turns EDHM / EDHM-UI themes into theme files |
 | `crates/shipyard-game` | finds installs, follows the journal, keeps the fleet and its slots, Frontier login and fleet |
 | `app` | the program: worker thread, window, tray |
 
 The libraries are plain blocking Rust without a user interface, without global state and without printing; errors are typed or
-`Result<_, String>` with a sentence a player can act on. Every file is written to a temporary file beside it and renamed. Paths may hold
+`Result<_, String>` with a sentence a player can act on. Every file is written to a temporary file beside it and renamed. Windows refuses that while
+anyone has the file open, if only to read it, as the game and virus scanners do: it is tried again for up to a second, and before every try
+the settings are compared again, so that what the game saved meanwhile stays. Paths may hold
 any Unicode. Nothing here writes into the game folder.
 
 ### 3.1 `shipyard-hud`

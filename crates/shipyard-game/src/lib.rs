@@ -183,7 +183,7 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&tmp, path)
+        shipyard_files::patiently(|| fs::rename(&tmp, path))
     })();
     if result.is_err() {
         let _ = fs::remove_file(tmp);

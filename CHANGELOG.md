@@ -6,6 +6,7 @@ One section per version, the newest first. The release on GitHub and the app man
 
 - **Tells you about new versions.** A bell appears beside the settings gear and swings now and then until you have looked at it. It opens a panel with a button to the release page. When the window is closed, the tray icon gets a light dot, and its menu a line with the new version.
 - For this the program asks GitHub at the start and every six hours. It downloads and installs nothing by itself. You can switch it off in the settings.
+- **Fixed on Windows:** now and then a theme did not change with the ship, because the game or a virus scanner was reading the settings file at that moment. The program now waits until the file is free.
 
 ## 1.0 (2026-12-28)
 

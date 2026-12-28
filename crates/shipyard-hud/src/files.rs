@@ -1,5 +1,6 @@
 use crate::{Look, Theme};
 use serde_json::{Value, value::RawValue};
+use shipyard_files::patiently;
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -15,19 +16,23 @@ pub(crate) fn io_error(path: &Path, e: impl std::fmt::Display) -> String {
 }
 
 pub(crate) fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    patiently(|| read_now(path)).map_err(|e| io_error(path, e))
+}
+
+fn read_now(path: &Path) -> io::Result<Option<Vec<u8>>> {
     let data = match fs::symlink_metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        result => result.map_err(|e| io_error(path, e))?,
+        result => result?,
     };
     if !data.is_file() {
-        return Err(format!("{} must be a regular file.", path.display()));
+        return Err(io::Error::other("It must be a regular file."));
     }
     let mut bytes = Vec::with_capacity(data.len().min(MAX as u64) as usize);
-    File::open(path)
-        .and_then(|f| f.take((MAX + 1) as u64).read_to_end(&mut bytes))
-        .map_err(|e| io_error(path, e))?;
+    File::open(path)?
+        .take((MAX + 1) as u64)
+        .read_to_end(&mut bytes)?;
     if bytes.len() > MAX {
-        return Err(format!("{} exceeds the HUD's 4 MiB limit.", path.display()));
+        return Err(io::Error::other("It exceeds the HUD's 4 MiB limit."));
     }
     Ok(Some(bytes))
 }
@@ -54,13 +59,36 @@ pub(crate) fn stage(
     create().map_err(|e| io_error(path, e))
 }
 
-pub(crate) fn publish(temp: NamedTempFile, path: &Path, replace: bool) -> Result<(), String> {
+/// Gives `temp` its name. A failure leaves it where it was.
+fn persist(temp: &mut Option<NamedTempFile>, path: &Path, replace: bool) -> io::Result<()> {
+    let file = temp.take().expect("a file that has no name yet");
     let result = if replace {
-        temp.persist(path)
+        file.persist(path)
     } else {
-        temp.persist_noclobber(path)
+        file.persist_noclobber(path)
     };
-    result.map(|_| ()).map_err(|e| io_error(path, e))
+    result.map(|_| ()).map_err(|e| {
+        *temp = Some(e.file);
+        e.error
+    })
+}
+
+pub(crate) fn publish(temp: NamedTempFile, path: &Path) -> Result<(), String> {
+    let mut temp = Some(temp);
+    patiently(|| persist(&mut temp, path, false)).map_err(|e| io_error(path, e))
+}
+
+/// Puts `temp` in the place of a file that has the bytes `old`, and is false where it has others by now.
+pub(crate) fn swap(temp: NamedTempFile, path: &Path, old: Option<&[u8]>) -> Result<bool, String> {
+    let mut temp = Some(temp);
+    patiently(|| {
+        // Before every try: who had the file open may have saved in it.
+        if read_now(path)?.as_deref() != old {
+            return Ok(false);
+        }
+        persist(&mut temp, path, old.is_some()).map(|()| true)
+    })
+    .map_err(|e| io_error(path, e))
 }
 
 pub(crate) fn write(
@@ -70,10 +98,10 @@ pub(crate) fn write(
     old: Option<&[u8]>,
 ) -> Result<(), String> {
     let temp = stage(path, bytes, time)?;
-    if old.is_some() && read(path)?.as_deref() != old {
+    if !swap(temp, path, old)? {
         return Err(format!("{} changed. Try again.", path.display()));
     }
-    publish(temp, path, old.is_some())
+    Ok(())
 }
 
 fn key_count(v: &Value) -> usize {

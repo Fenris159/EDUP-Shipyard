@@ -110,7 +110,7 @@ impl Bin {
             "hud-backup-{}-{leaf}.bak",
             temp.path().file_name().unwrap().to_string_lossy()
         ));
-        publish(temp, &backup, false)?;
+        publish(temp, &backup)?;
         let mut files: Vec<_> = fs::read_dir(&self.folder)
             .map_err(|e| io_error(&self.folder, e))?
             .flatten()

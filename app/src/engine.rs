@@ -1199,7 +1199,10 @@ mod tests {
         fn wait_for(&self, folder: &str, theme: &str) -> Duration {
             let start = Instant::now();
             while self.loaded(folder)["preset"]["name"] != theme {
-                assert!(start.elapsed() < Duration::from_secs(10), "{theme} was not loaded");
+                if start.elapsed() > Duration::from_secs(10) {
+                    let last = self.reports.try_iter().filter_map(|r| if let Report::View(v) = r { Some(v.notice.text) } else { None }).last();
+                    panic!("{theme} was not loaded. The program said last: {last:?}");
+                }
                 std::thread::sleep(Duration::from_millis(2));
             }
             start.elapsed()

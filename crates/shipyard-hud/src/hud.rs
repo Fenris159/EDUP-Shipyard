@@ -551,10 +551,9 @@ impl Hud {
         // A failed swap must not consume the player's saved base or mark
         // the proposed look as one we wrote.
         let publish_settings = || {
-            if read(&self.settings)?.as_deref() != original {
+            if !swap(temp, &self.settings, original)? {
                 return Ok(None);
             }
-            publish(temp, &self.settings, original.is_some())?;
             report.changed = true;
             Ok(Some(report))
         };
@@ -573,6 +572,56 @@ impl Hud {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Windows refuses to replace a file that anyone has open: the game reads it, and a virus scanner every new file.
+    #[test]
+    fn a_file_that_is_being_read_is_replaced_a_moment_later() {
+        let root = tempfile::tempdir().unwrap();
+        let mut hud = Hud::new(root.path(), &root.path().join("state"));
+        let slots = Slots {
+            primary: Primary::Theme("Ice Cyan".into()),
+            combat: Mode::Same,
+            analysis: Mode::Same,
+        };
+        fs::write(&hud.settings, "{}").unwrap();
+        let reader = fs::File::open(&hud.settings).unwrap();
+        let reading = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            drop(reader);
+        });
+        let result = hud.apply(&slots, &Library::new(root.path()), true);
+        reading.join().unwrap();
+        assert!(result.unwrap().changed);
+        assert_eq!(hud.loaded().primary.name.as_deref(), Some("Ice Cyan"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn what_the_reader_saved_meanwhile_stays() {
+        let root = tempfile::tempdir().unwrap();
+        let mut hud = Hud::new(root.path(), &root.path().join("state"));
+        let slots = Slots {
+            primary: Primary::Theme("Ice Cyan".into()),
+            combat: Mode::Same,
+            analysis: Mode::Same,
+        };
+        fs::write(&hud.settings, "{}").unwrap();
+        let mut game = fs::File::options()
+            .read(true)
+            .write(true)
+            .open(&hud.settings)
+            .unwrap();
+        let saving = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            std::io::Write::write_all(&mut game, br#"{"hotkey_vk": 77}"#).unwrap();
+        });
+        let result = hud.apply(&slots, &Library::new(root.path()), true);
+        saving.join().unwrap();
+        assert!(result.unwrap().changed);
+        assert_eq!(hud.loaded().primary.name.as_deref(), Some("Ice Cyan"));
+        let saved: Value = serde_json::from_slice(&fs::read(&hud.settings).unwrap()).unwrap();
+        assert_eq!(saved["hotkey_vk"], 77);
+    }
 
     #[test]
     fn a_newer_save_wins_and_the_retry_uses_it() {
