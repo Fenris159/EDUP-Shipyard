@@ -130,6 +130,40 @@ fn aliases_clamps_modes_and_colour_sources() {
 }
 
 #[test]
+fn stock_is_kept_where_a_row_follows_another() {
+    let look = Look::from_params(&json!({
+        "analyser_finds": {"stock": true, "mode": "stock", "h": 200, "alpha": 0.5},
+        "hud_speed_bar": {"mode": "stock", "stock": true, "alpha": 0.5},
+        "sf_cockpit_hud": {"mode": "stock", "stock": true},
+        "radar_hostile": {"stock": true},
+        "radar_limpet": {"stock": false, "h": 120},
+        "pwa_colour": {"brightness": 2},
+        "radar_wing": {"brightness": 2}
+    }))
+    .unwrap();
+    let v: Value = serde_json::from_str(&format!("{{{}}}", look.params_text())).unwrap();
+    let p = &v["params"];
+    let finds = &p["analyser_finds"];
+    assert_eq!(
+        (
+            &finds["mode"],
+            &finds["stock"],
+            &finds["h"],
+            &finds["alpha"]
+        ),
+        (&json!("stock"), &json!(true), &json!(24), &json!(1))
+    );
+    assert_eq!(p["hud_speed_bar"]["stock"], true);
+    assert_eq!(p["hud_speed_bar"]["alpha"], 0.5);
+    // Unset, these two are the game's own already.
+    assert!(p.get("sf_cockpit_hud").is_none() && p.get("radar_hostile").is_none());
+    assert!(p["radar_limpet"].get("stock").is_none());
+    assert_eq!(p["pwa_colour"]["brightness"], 1);
+    assert_eq!(p["radar_wing"]["brightness"], 2);
+    assert!(Look::from_params(&json!({"analyser_finds": {"stock": 1}})).is_err());
+}
+
+#[test]
 fn list_rename_export_and_delete_are_lossless() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();

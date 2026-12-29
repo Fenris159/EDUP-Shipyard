@@ -2,6 +2,14 @@
 
 One section per version, the newest first. The release on GitHub and the app managers show it as it is here ([docs/releasing.md](docs/releasing.md)).
 
+## 1.2 (2026-12-29)
+
+Ready for the next edup-next, whose HUD menu has new choices. It works with 0.1.0-alpha.10 as before.
+
+- **"Stock" for single colours.** The next edup-next can set a colour that follows another one back to the game's own. Version 1.1 does not know this choice: such a panel would stay orange under every theme, and the game would call each theme edited. If you use the new choice, you need this version.
+- **New settings:** limpets and missiles on the radar, and the light around a rock that the pulse wave analyser finds. Your own setting of that light stays under a theme.
+- **Theme Conversion:** in a few EDHM themes the hologram of a neutral ship became red, like an enemy's. It now has the colour of a neutral ship on the radar.
+
 ## 1.1 (2026-12-28)
 
 - **Tells you about new versions.** A bell appears beside the settings gear and swings now and then until you have looked at it. It opens a panel with a button to the release page. When the window is closed, the tray icon gets a light dot, and its menu a line with the new version.

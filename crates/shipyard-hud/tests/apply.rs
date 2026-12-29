@@ -104,6 +104,35 @@ fn missing_file_keep_and_no_op() {
 }
 
 #[test]
+fn the_numbers_of_new_rows_may_change_places() {
+    let overglow = "\"pwa_rock_overglow\":{\"scalar\":0.5}";
+    let limpet = "\"radar_limpet\":{\"h\":120}";
+    for (first, second) in [(overglow, limpet), (limpet, overglow)] {
+        let mut f = Folder::new();
+        fs::write(
+            &f.settings,
+            format!("{{\"fss_details\":\"on\",\"params\":{{{first},{second}}}}}"),
+        )
+        .unwrap();
+        f.preset(
+            "Limpets",
+            json!({"version": 2, "theme": true, "params": {"radar_limpet": {"h": 90}}}),
+        );
+        f.apply("Limpets", "", "", true);
+        let v = f.current();
+        assert_eq!(v["fss_details"], "on");
+        assert_eq!(v["params"]["radar_limpet"]["h"], 90);
+        assert_eq!(v["params"]["pwa_rock_overglow"]["scalar"], 0.5);
+        let rows: Vec<_> = v["params"].as_object().unwrap().keys().collect();
+        assert!(
+            first.contains(rows[0]) && second.contains(rows[1]),
+            "{rows:?}"
+        );
+        assert!(!f.hud.loaded().primary.edited);
+    }
+}
+
+#[test]
 fn a_hand_edit_with_the_same_size_and_time_is_still_saved() {
     let mut f = Folder::new();
     f.apply("Ice Cyan", "", "", false);

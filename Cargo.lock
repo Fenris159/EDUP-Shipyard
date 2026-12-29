@@ -1088,7 +1088,7 @@ checksum = "edf234dd1594d6dd434a8fb8cada51ddbbc593e40e4a01556a0b31c62da2775b"
 
 [[package]]
 name = "edup-shipyard"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "chrono",
  "libc",
@@ -3997,7 +3997,7 @@ dependencies = [
 
 [[package]]
 name = "shipyard-edhm"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "html-escape",
  "quick-xml 0.43.0",
@@ -4010,11 +4010,11 @@ dependencies = [
 
 [[package]]
 name = "shipyard-files"
-version = "1.1.0"
+version = "1.2.0"
 
 [[package]]
 name = "shipyard-game"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "base64",
  "form_urlencoded",
@@ -4033,7 +4033,7 @@ dependencies = [
 
 [[package]]
 name = "shipyard-hud"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "flate2",
  "serde",

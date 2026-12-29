@@ -29,6 +29,12 @@ struct Meta {
     scalar: f32,
     min: f32,
     max: f32,
+    // It may be on "Stock" beside the row it follows.
+    #[serde(default)]
+    game: bool,
+    // More brightness than 1 does not show.
+    #[serde(default)]
+    to_one: bool,
     parent: Option<usize>,
     rest: Option<u8>,
     panel: Option<[usize; 3]>,
@@ -64,6 +70,9 @@ fn canonical(key: &str) -> &str {
 }
 
 const MODES: [&str; 3] = ["stock", "hue_rotate", "colorize"];
+// "Stock" on a row that follows another one: the game's own colour, whatever that one is set to. The file says it in a field beside
+// the mode, since an older edup-next refuses a mode it does not know.
+const GAME: usize = 3;
 const EFFECTS: [&str; 7] = [
     "none",
     "vert_gradient",
@@ -180,11 +189,33 @@ fn choice(value: &Value, names: &[&str], aliases: &[&str]) -> Option<usize> {
 type Fields = Vec<(String, String)>;
 
 impl Row {
+    fn is_game(&self) -> bool {
+        self.set && self.mode == GAME
+    }
+
     fn clean(&mut self, m: &Meta) {
+        if self.mode == GAME {
+            let was = *self;
+            *self = m.stock();
+            if was.set && m.game {
+                self.set = true;
+                self.mode = GAME;
+                if m.parent.is_some() {
+                    self.alpha = was.alpha;
+                }
+                if was.link.is_some() {
+                    self.link = was.link;
+                    self.flag = was.flag;
+                }
+            }
+        }
         self.h = hue(self.h);
         self.s = limit(self.s, 0., 1., 0.);
         self.v = positive(self.v, m.v);
         self.brightness = positive(self.brightness, 1.);
+        if m.to_one {
+            self.brightness = self.brightness.min(1.);
+        }
         self.alpha = positive(self.alpha, m.a);
         self.scalar = limit(self.scalar, m.min, m.max, m.min);
         self.from_theme &= self.set && m.kind == Float;
@@ -224,6 +255,7 @@ impl Row {
     ) -> Result<Self, String> {
         let mut row = m.stock();
         row.set = true;
+        let mut game = false;
         for (key, v) in fields {
             let invalid = || format!("Check {} in {}.", key, m.key);
             let num = || v.as_f64().map(|x| x as f32).ok_or_else(invalid);
@@ -233,6 +265,7 @@ impl Row {
                     row.mode = choice(v, &MODES, &["Stock", "HueRotate", "Colorize"])
                         .ok_or_else(invalid)?
                 }
+                "stock" => game = v.as_bool().ok_or_else(invalid)?,
                 "h" => row.h = num()?,
                 "s" => row.s = num()?,
                 "v" => row.v = num()?,
@@ -275,6 +308,9 @@ impl Row {
                 _ => extras.push((key.clone(), v.to_string())),
             }
         }
+        if game && row.set {
+            row.mode = GAME;
+        }
         if m.key == "radar_edge_aa" && fields.contains_key("scalar") {
             row.flag = row.scalar > 0.;
         }
@@ -291,8 +327,15 @@ impl Row {
 
     fn write(&self, out: &mut String, m: &Meta) {
         out.push_str("\n      \"overridden\": true,\n      \"mode\": \"");
-        out.push_str(MODES[self.mode]);
+        out.push_str(if self.is_game() {
+            "stock"
+        } else {
+            MODES[self.mode]
+        });
         out.push('"');
+        if self.is_game() {
+            out.push_str(",\n      \"stock\": true");
+        }
         for (key, x) in [
             ("h", self.h),
             ("s", self.s),
@@ -403,6 +446,9 @@ pub struct Look {
     rows: Vec<Row>,
     unknown: Fields,
     extras: BTreeMap<usize, Fields>,
+    // "Rock overglow" stands before the limpets' and missiles' rows or after them, by which of the two edup-next takes up first.
+    // The file tells, and with the other order the game would call the look edited.
+    overglow_last: bool,
 }
 
 pub(crate) fn hash(text: &str) -> String {
@@ -422,6 +468,7 @@ impl Look {
             rows: ROWS.iter().map(Meta::stock).collect(),
             unknown: vec![],
             extras: BTreeMap::new(),
+            overglow_last: false,
         }
     }
     pub fn from_params(params: &Value) -> Result<Self, String> {
@@ -429,6 +476,13 @@ impl Look {
             .as_object()
             .ok_or("The HUD params must be an object.")?;
         let mut look = Self::stock();
+        let place = |key: &str| params.keys().position(|k| k == key);
+        if let Some(overglow) = place("pwa_rock_overglow") {
+            look.overglow_last = colour::NEUTRAL
+                .into_iter()
+                .filter_map(place)
+                .any(|at| at < overglow);
+        }
         for (key, row) in params {
             let fields = row.as_object().ok_or_else(|| {
                 format!("Check the settings for {key}. Each row must be an object.")
@@ -456,7 +510,13 @@ impl Look {
         let mut out = String::with_capacity(1024);
         out.push_str("  \"params\": {");
         let mut sep = "\n    ";
-        for (i, row) in self.rows.iter().enumerate() {
+        let overglow = id("pwa_rock_overglow");
+        for at in 0..self.rows.len() {
+            let i = match at.checked_sub(overglow) {
+                Some(n @ 0..=2) if self.overglow_last => overglow + (n + 1) % 3,
+                _ => at,
+            };
+            let row = &self.rows[i];
             let extras = if with_unknown {
                 self.extras.get(&i)
             } else {
@@ -509,14 +569,14 @@ impl Look {
     }
     pub fn apply_theme(&mut self, theme: &Look) {
         self.clear_analysis();
+        self.overglow_last |= theme.overglow_last;
         let follows = self.on("radar_bracket_match_radar");
         let sets =
             |i: usize| theme.rows[i].set && !(follows && ROWS[i].key == "radar_selected_bracket");
         // The links between panels go with the old colours, so what a row follows is looked up without them.
         let unlinked = Look {
             rows: (0..ROWS.len()).map(|i| self.drawn(i)).collect(),
-            unknown: vec![],
-            extras: BTreeMap::new(),
+            ..Look::stock()
         };
         let mut chosen = vec![];
         for (i, m) in ROWS.iter().enumerate() {

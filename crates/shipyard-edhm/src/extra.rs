@@ -236,7 +236,7 @@ impl FoundFiles {
         }
         out.scale(&["own_ship_holo_core"], ratio("x132", 0.7), 0.);
         let target = ratio("y73", 0.5);
-        if let Some(n) = c("x72", "y101")
+        if let Some(n) = c("x72", "y101").filter(|x| !x.alarm())
             && (by("w72") != 1. || target != 1.)
         {
             out.put(

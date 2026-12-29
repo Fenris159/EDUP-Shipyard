@@ -125,6 +125,7 @@ fn finds_neutrals_and_oxygen_are_never_warning_red() {
             ("x126", 0xe00000),
             ("y101", 100),
             ("x72", red),
+            ("y73", 1),
             ("y139", 100),
             ("x245", 0xff0955),
         ]),

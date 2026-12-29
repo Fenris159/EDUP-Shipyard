@@ -65,6 +65,8 @@ const CONTACTS: [&str; 4] = [
     "radar_neutral",
     "radar_wing",
 ];
+// Neutral ships on the radar, until they have a colour of their own.
+pub(super) const NEUTRAL: [&str; 2] = ["radar_limpet", "radar_missile"];
 fn contact(i: usize) -> bool {
     (id("radar_hostile")..=id("radar_cargo_wake")).contains(&i)
 }
@@ -93,13 +95,18 @@ fn native_rgb(m: &Meta) -> [f32; 3] {
 
 fn panel_colour(m: &Meta, panel: Row) -> [f32; 3] {
     let input = native_rgb(m);
+    let turned = panel.mode == 1 && ((panel.h - 26.4).abs() > 1e-3 || (panel.s - 1.).abs() > 1e-3);
+    // A panel that is only dimmed dims every colour in it.
+    if !turned && panel.mode != 2 && panel.effect == 0 {
+        return through(panel, input);
+    }
     if m.key.starts_with("hud_law_") {
         return input;
     }
     let result = through(panel, input);
     // Of the fixed native HUD colours only the shield's cyan is inside
     // the cockpit's Colorize band. A hue turn protects all of them.
-    if panel.mode == 2 && shield(&m.key) {
+    if !turned && shield(&m.key) {
         return result;
     }
     std::array::from_fn(|i| (result[i] + (input[i] - result[i])).max(0.))
@@ -167,25 +174,42 @@ impl Look {
         (row.set && (ROWS[at].parent.is_none() || row.mode != 0)).then_some(at)
     }
 
+    // The old radar tint colours the contacts, until one of them has a colour of its own.
+    fn tinted(&self) -> bool {
+        let coloured = |i: usize| self.rows[i].set && !self.rows[i].is_game();
+        self.rows[id("radar_matrix")].set
+            && !(id("radar_hostile")..=id("radar_cargo_wake")).any(coloured)
+            && !NEUTRAL.into_iter().any(|key| coloured(id(key)))
+    }
+
+    /// The row whose setting draws this one. None: the game's own colour, also where that row is on "Stock".
     pub(super) fn source(&self, i: usize) -> Option<usize> {
+        self.setting(i).filter(|&at| !self.rows[at].is_game())
+    }
+
+    fn setting(&self, i: usize) -> Option<usize> {
         let m = &ROWS[i];
         let key = m.key.as_str();
-        if let Some(at) = self.own(i) {
+        // The game draws the selected target's bracket through the old radar tint, also on "Stock".
+        let stock_bracket = key == "radar_selected_bracket" && self.rows[i].is_game();
+        if let Some(at) = self.own(i)
+            && !stock_bracket
+        {
             return Some(at);
         }
         if let Some(p) = m.parent {
             return if m.rest == Some(1) {
                 None
             } else {
-                self.source(p)
+                self.setting(p)
             };
         }
         let own = |key: &str| self.own(id(key));
         let first_contact = || CONTACTS.into_iter().find_map(own);
-        let matrix = || {
-            own("radar_matrix")
-                .filter(|_| first_contact().is_none() && own("radar_cargo_wake").is_none())
-        };
+        let matrix = || self.tinted().then(|| id("radar_matrix"));
+        if NEUTRAL.contains(&key) {
+            return Some(id("radar_neutral"));
+        }
         if contact(i) {
             return matrix();
         }
@@ -246,12 +270,13 @@ impl Look {
         }
         let reaching = |at: &usize| {
             let p = self.rows[*at];
-            p.brightness != 1.
-                || p.alpha != 1.
-                || panel_colour(m, p)
-                    .iter()
-                    .zip(native_rgb(m))
-                    .any(|(x, y)| (x - y).abs() > 0.5 / 255.)
+            !p.is_game()
+                && (p.brightness != 1.
+                    || p.alpha != 1.
+                    || panel_colour(m, p)
+                        .iter()
+                        .zip(native_rgb(m))
+                        .any(|(x, y)| (x - y).abs() > 0.5 / 255.))
         };
         let cockpit = || {
             if module(key)
@@ -268,7 +293,7 @@ impl Look {
             return Some(at);
         }
         match key {
-            "radar_selected_bracket" if self.on("radar_bracket_match_radar") => {
+            "radar_selected_bracket" if self.on("radar_bracket_match_radar") && !stock_bracket => {
                 first_contact().or_else(matrix)
             }
             "radar_glitch" => own("radar_dome").or_else(matrix),
@@ -285,6 +310,7 @@ impl Look {
             "mining_deposits" | "mining_radar_sweep" => own("mining_wave"),
             "pwa_ring_hotspot" => own("region_marks"),
             "dss_ring_scan" => own("dss_heatmap_direct"),
+            "fss_orbit_lines" => own("orbit_lines"),
             "sf_gal_sys_maps" => own("sf_fss_dss"),
             "sf_menus_secondary" => own("sf_menus"),
             "sf_target_sights" | "sf_fuel_scoop" | "sf_srv_hud" => cockpit(),
@@ -350,11 +376,7 @@ impl Look {
         if contact(from) && !src.set {
             src = ROWS[from].stock();
             let matrix = self.rows[id("radar_matrix")];
-            if matrix.set
-                && !self.rows[id("radar_hostile")..=id("radar_cargo_wake")]
-                    .iter()
-                    .any(|p| p.set)
-            {
+            if self.tinted() {
                 let colour = through(matrix, rgb(src)).map(|x| x * matrix.brightness);
                 set_rgb(&mut src, colour);
             }

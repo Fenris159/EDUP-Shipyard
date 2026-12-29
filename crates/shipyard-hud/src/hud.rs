@@ -209,7 +209,7 @@ impl Config {
         member("protect_portraits", "true");
         if !named {
             member("contact_sort", CONTACTS);
-            for key in ["high_res_interface", "hud_texture_mode"] {
+            for key in ["fss_details", "high_res_interface", "hud_texture_mode"] {
                 if self.raw.contains_key(key) {
                     member(key, "");
                 }
@@ -226,6 +226,7 @@ impl Config {
                         | "force_identity_gui_matrix"
                         | "protect_portraits"
                         | "contact_sort"
+                        | "fss_details"
                         | "high_res_interface"
                         | "hud_texture_mode"
                         | "hotkey_vk"

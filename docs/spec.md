@@ -32,6 +32,14 @@ A **theme** file has `"theme": true`: colours and some numbers, sparse. It goes 
 player chose and numbers the player set stay. A preset **without** it is a whole look saved by the player: it replaces all rows and turns
 `protect_portraits` on. Seven looks are built into the DLL (`Stock Orange` is the game's own colours); they behave like themes.
 
+**"Stock" on a row that follows another one** is a choice of its own: the game's colour, whatever that other row is set to. The file has
+`"mode": "stock"` and `"stock": true` for it, since a DLL that does not know the field skips it and one that does not know a mode refuses the
+file. Nothing of a colour stands beside it, only a part's opacity. `game` in the table names the rows that may have it; on any other the row is
+unset. A theme replaces it as it replaces a colour.
+
+**The place of a row** in the table decides its place in the text, and so the hash. `pwa_rock_overglow` comes before or after `radar_limpet` and
+`radar_missile`, by which of the two edup-next takes up first; a look keeps the order its file has.
+
 ## 2. Words
 
 - **Install**: one copy of the game: store (Frontier, Steam, Epic), game folder, data folder, journal folder.
@@ -140,7 +148,7 @@ A theme with a `ThemeSettings.json` is converted as the themes of edup-next's th
 
 - **Every variable.** `data/elements.json` lists every key of EDHM-UI's templates (all versions there are, ship, on foot and XML) with what
   becomes of it: the rows or numbers it sets and how, or why it has no counterpart. A test fails for a key of a template that is not in the
-  list. Go through all of them and add the counterparts that exist among edup-next's 455 rows.
+  list. Go through all of them and add the counterparts that exist among edup-next's 458 rows.
 - **Themes without `ThemeSettings.json`**: `Startup-Profile.ini`, `Advanced.ini`, `SuitHud.ini`, `XML-Profile.ini` (`key = value`,
   `;` comments, any case, sections, old and new versions; their colours are in another gamma than the JSON's integers: EDHM-UI's own
   conversion code says how). With both, the INI files are what EDHM shows: where they differ, the INI wins and the report says so.
