@@ -82,6 +82,21 @@ fn merged_sales_removals_and_kinds_survive_reopen() {
 }
 
 #[test]
+fn every_kind_is_listed_but_none_comes_back_or_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut fleet = Fleet::<u32>::open(tmp.path()).unwrap();
+    let [foot, nomad] = [KINDS[0], KINDS[1]].map(|k| Vehicle::Kind(k.into()));
+    fleet.set_slots("pilot", &foot, 5);
+    fleet.set_slots("pilot", &nomad, 6);
+    fleet.remove("pilot", &nomad);
+    assert!(fleet.add_kinds("pilot", &0));
+    assert!(!fleet.add_kinds("pilot", &1));
+    let rows: Vec<_> = fleet.list("pilot").iter().map(|e| e.slots).collect();
+    assert_eq!(rows, [5, 0, 0, 0, 0]);
+    assert_eq!(fleet.slots("pilot", &nomad), None);
+}
+
+#[test]
 fn frontier_without_names_keeps_the_ones_already_known() {
     let tmp = tempfile::tempdir().unwrap();
     let mut fleet = Fleet::<String>::open(tmp.path()).unwrap();

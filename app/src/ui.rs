@@ -357,7 +357,7 @@ impl Ui {
             ));
         }
         let empty = if view.vehicles.is_empty() {
-            "No ships yet. Start the game, and each ship and vehicle is added as you board it. Link Frontier Fleet adds them all at once."
+            "No ships yet. Start the game, and each ship is added as you board it. Link Frontier Fleet adds them all at once."
         } else {
             "No ship has that in its name."
         };

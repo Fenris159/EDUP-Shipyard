@@ -65,6 +65,17 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.2.1" date="2026-12-30">
+      <url type="details">https://github.com/Fenris159/EDUP-Shipyard/releases/tag/v1.2.1</url>
+      <description>
+        <ul>
+          <li>SRVs, the Nomad, fighters and your suit are in the list from the start. You can choose their themes before you have been in one. Until you do, they leave the HUD as it is. A row that you do not need can be removed; it comes back when you board that vehicle.</li>
+          <li>Fixed: the Nomad. The game now writes the launch of the Nomad into its journal in a new way, which Shipyard did not know. The theme of the ship stayed, and after getting out and back in you could get the theme of the SRV Scarab. Now the Nomad's theme loads when you launch and when you get back in.</li>
+          <li>Fixed: a parked SRV or Nomad. If you quit the game on foot and later got into the SRV or Nomad you had left outside, you could get the theme of the SRV Scarab. Now you get the right one.</li>
+          <li>An SRV or vessel that is newer than this version of Shipyard also keeps its own row and theme when you get out and back in.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.2" date="2026-12-29">
       <url type="details">https://github.com/Fenris159/EDUP-Shipyard/releases/tag/v1.2</url>
       <description>

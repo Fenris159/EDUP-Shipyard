@@ -17,6 +17,7 @@ One row per ship and vehicle, each with three choices:
 
 **Save** applies your changes, **Reset** takes them back.
 
+Your suit, the Nomad, the SRVs and the fighters are in the list from the start, with *Keep HUD* until you choose a theme.
 A ship appears in the list the first time you fly it, with the theme that is loaded at that moment. To have your whole fleet at once, use
 **Link Frontier Fleet**: you log in with your browser at Frontier, and the program reads your ships. It does so only when you ask for it
 (**Refresh fleet**), and you can unlink at any time. The login is kept in your system's credential store.

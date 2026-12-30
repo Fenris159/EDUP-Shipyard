@@ -15,6 +15,8 @@ pub(super) struct State {
     pub(super) own: Option<Vehicle>,
     pub(super) parked: BTreeMap<u64, String>,
     pub(super) active: Option<u64>,
+    /// The ID of what the player got into, when this journal does not say what it is. It counts as a Scarab until an older one does.
+    pub(super) guessed: Option<u64>,
     pub(super) fighter_launch: bool,
     pub(super) passenger: bool,
     pub(super) dead: bool,
@@ -24,6 +26,11 @@ pub(super) struct State {
 
 fn string<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or_default()
+}
+
+/// Whether the player can get out of it and back in: an SRV, the Nomad, or one too new for `KINDS`.
+fn waits(kind: &str) -> bool {
+    !matches!(kind, "on-foot" | "fighters")
 }
 
 pub(super) fn parse(line: &[u8]) -> Option<Value> {
@@ -40,10 +47,10 @@ pub(super) fn parse(line: &[u8]) -> Option<Value> {
         .0;
     match event {
         "Fileheader" | "Commander" | "LoadGame" | "Loadout" | "ShipyardSwap" | "ShipyardNew"
-        | "ShipyardBuy" | "LaunchSRV" | "DockSRV" | "SRVDestroyed" | "LaunchFighter"
-        | "DockFighter" | "FighterDestroyed" | "Embark" | "Disembark" | "SetUserShipName"
-        | "StoredShips" | "ShipyardSell" | "SellShipOnRebuy" | "Died" | "Resurrect"
-        | "Shutdown" => serde_json::from_str(line).ok(),
+        | "ShipyardBuy" | "LaunchSRV" | "LaunchVessel" | "DockSRV" | "SRVDestroyed"
+        | "LaunchFighter" | "DockFighter" | "FighterDestroyed" | "Embark" | "Disembark"
+        | "SetUserShipName" | "StoredShips" | "ShipyardSell" | "SellShipOnRebuy" | "Died"
+        | "Resurrect" | "Shutdown" => serde_json::from_str(line).ok(),
         _ => None,
     }
 }
@@ -93,12 +100,13 @@ impl State {
         vehicle
     }
 
-    fn board(&mut self, id: Option<u64>, kind: &str) {
+    pub(super) fn board(&mut self, id: Option<u64>, kind: &str) {
+        self.guessed = None;
         self.fighter_launch = false;
         self.passenger = false;
         self.active = id;
         if let Some(id) = id
-            && KINDS[1..5].contains(&kind)
+            && waits(kind)
         {
             self.parked.insert(id, kind.into());
         }
@@ -215,10 +223,16 @@ impl State {
                     }
                 }
             }
-            "LaunchSRV" if v["PlayerControlled"] != false => {
-                let kind = symbol(string(v, "SRVType"));
-                self.board(id, if kind.is_empty() { "testbuggy" } else { &kind });
+            "LaunchSRV" | "LaunchVessel" if v["PlayerControlled"] != false => {
+                let (key, usual) = if event == "LaunchSRV" {
+                    ("SRVType", "testbuggy")
+                } else {
+                    ("VesselType", "lander01")
+                };
+                let kind = symbol(string(v, key));
+                self.board(id, if kind.is_empty() { usual } else { &kind });
             }
+            // How the game wrote the Nomad's launch before it had LaunchVessel.
             "LaunchFighter" if v["PlayerControlled"] == true => {
                 let nomad = id
                     .and_then(|n| self.parked.get(&n))
@@ -260,17 +274,20 @@ impl State {
                     {
                         if self.fighter_launch && k == "fighters" {
                             self.parked.insert(n, "lander01".into());
-                        } else if KINDS[1..5].contains(&k.as_str()) {
+                        } else if waits(k) && self.guessed != Some(n) {
                             self.parked.insert(n, k.clone());
                         }
                     }
                     self.board(None, "on-foot");
                 } else if v["SRV"] == true {
-                    let kind = id
-                        .and_then(|n| self.parked.get(&n))
-                        .cloned()
-                        .unwrap_or_else(|| "testbuggy".into());
-                    self.board(id, &kind);
+                    let known = id.and_then(|n| self.parked.get(&n)).cloned();
+                    self.board(id, known.as_deref().unwrap_or("testbuggy"));
+                    if known.is_none()
+                        && let Some(n) = id
+                    {
+                        self.parked.remove(&n);
+                        self.guessed = id;
+                    }
                 } else {
                     if let Some(s) = id.and_then(|n| self.ships.get(&n)) {
                         self.own = Some(s.vehicle());

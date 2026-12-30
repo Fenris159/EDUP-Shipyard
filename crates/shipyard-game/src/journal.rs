@@ -28,6 +28,9 @@ pub enum Event {
     Settings { install: usize },
 }
 
+/// How many journals are read back at most.
+const SESSIONS: usize = 60;
+
 fn is_journal(p: &Path) -> bool {
     p.file_name()
         .and_then(|s| s.to_str())
@@ -69,7 +72,8 @@ impl Tail {
         })
     }
 
-    fn read(&mut self, state: &mut State, out: &mut Vec<Event>) {
+    /// With `look`, an SRV or vessel left out in an earlier session is looked up in the older journals.
+    fn read(&mut self, state: &mut State, look: bool, out: &mut Vec<Event>) {
         if let (Ok(pos), Ok(meta)) = (
             self.reader.stream_position(),
             self.reader.get_ref().metadata(),
@@ -84,9 +88,27 @@ impl Tail {
             }
             if let Some(value) = parse(&self.partial) {
                 state.apply(&value, out);
+                if look && let Some(id) = state.guessed {
+                    // One that no journal knows stays a Scarab, and is not looked for again.
+                    let kind = self.left_out(&state.fid, id);
+                    state.board(Some(id), kind.as_deref().unwrap_or("testbuggy"));
+                }
             }
             self.partial.clear();
         }
+    }
+
+    /// What the newest of the older journals that knows it calls the SRV or vessel with this ID.
+    fn left_out(&self, fid: &str, id: u64) -> Option<String> {
+        let older = journals(self.path.parent()?)
+            .into_iter()
+            .skip_while(|p| *p != self.path)
+            .skip(1);
+        older.take(SESSIONS).find_map(|path| {
+            let mut state = State::default();
+            Tail::open(&path)?.read(&mut state, false, &mut Vec::new());
+            state.parked.remove(&id).filter(|_| state.fid == fid)
+        })
     }
 }
 
@@ -138,7 +160,7 @@ impl Session {
         let mut gone = BTreeSet::new();
         let mut seen = BTreeMap::<u64, Ship>::new();
         let mut have_stored = false;
-        for (index, path) in files.iter().take(60).enumerate() {
+        for (index, path) in files.iter().take(SESSIONS).enumerate() {
             let Some(mut tail) = Tail::open(path) else {
                 continue;
             };
@@ -147,7 +169,7 @@ impl Session {
                 ..State::default()
             };
             let mut events = Vec::new();
-            tail.read(&mut state, &mut events);
+            tail.read(&mut state, index == 0, &mut events);
             if index == 0 {
                 self.tail = Some(tail);
             }
@@ -255,7 +277,7 @@ impl Session {
             self.process = None;
         }
         if let Some(tail) = &mut self.tail {
-            tail.read(&mut self.state, out);
+            tail.read(&mut self.state, true, out);
         }
         if self.state.running {
             if self.process.is_none() && (!running || new_file) {

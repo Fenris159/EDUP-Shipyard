@@ -339,7 +339,16 @@ impl Worker {
         }
     }
 
+    /// Lists the suit, the Nomad, the SRVs and the fighters before the player was in one. They leave the HUD alone until a theme is chosen.
+    fn add_kinds(&mut self, fid: &str) -> bool {
+        self.fleet.add_kinds(fid, &Slots { primary: Primary::Keep, combat: Mode::Same, analysis: Mode::Same })
+    }
+
     fn run(mut self, receive: mpsc::Receiver<Command>) {
+        let known: Vec<String> = self.config.commanders.keys().cloned().collect();
+        if known.iter().fold(false, |new, fid| self.add_kinds(fid) | new) {
+            self.save_fleet();
+        }
         let events = self.journal.catch_up();
         self.events(events, true);
         self.tell();
@@ -412,6 +421,7 @@ impl Worker {
             match event {
                 Event::Commander { fid, name } => {
                     self.pilot.clone_from(&fid);
+                    save |= self.add_kinds(&fid);
                     if self.config.commander != fid || self.config.commanders.get(&fid) != Some(&name) {
                         self.config.commanders.insert(fid.clone(), name);
                         self.config.commander = fid;
@@ -756,6 +766,7 @@ impl Worker {
         let ships: Vec<Ship> = profile.ships;
         let loaded = self.loaded_slots();
         self.fleet.merge_frontier(&fid, &ships, &loaded);
+        self.add_kinds(&fid);
         if self.save_fleet() {
             self.say(format!("{} loaded from Frontier.", count(ships.len(), "ship", "ships")));
         }
@@ -1242,7 +1253,9 @@ mod tests {
         let game = Game::new(&[(Store::Steam, "a")]);
         let one = ship(7, "python_nx");
         let view = game.view("the first ship", |v| v.aboard == Some(one.clone()));
-        assert_eq!(view.vehicles.len(), 1);
+        // The suit, the Nomad, the SRVs and the fighters are there from the start, and leave the HUD alone.
+        assert_eq!(view.vehicles.len(), 1 + shipyard_game::KINDS.len());
+        assert!(view.vehicles[1..].iter().all(|v| matches!(v.vehicle, Vehicle::Kind(_)) && v.slots.primary == Primary::Keep));
         assert_eq!((view.vehicles[0].name.as_str(), view.vehicles[0].ident.as_str()), ("One", "ONE-1"));
         // Nothing with a name is loaded, so there is nothing to take over.
         assert_eq!(view.vehicles[0].slots.primary, Primary::Keep);
@@ -1274,6 +1287,23 @@ mod tests {
         game.write(r#""event":"LaunchSRV","SRVType":"mev_rhino","SRVType_Localised":"Rhino","Loadout":"default","ID":12,"PlayerControlled":true"#);
         let view = game.view("the Rhino", |v| v.aboard == Some(Vehicle::Kind("mev_rhino".into())));
         assert!(view.vehicles.iter().any(|v| v.title.contains("Rhino")), "{:?}", view.vehicles.iter().map(|v| &v.title).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_theme_of_the_nomad_loads_at_its_launch() {
+        let game = Game::new(&[(Store::Steam, "a")]);
+        let nomad = Vehicle::Kind("lander01".into());
+        let one = ship(7, "python_nx");
+        let view = game.view("the ship", |v| v.aboard == Some(one.clone()));
+        assert!(view.vehicles.iter().any(|v| v.vehicle == nomad && v.title == "Nomad"));
+        game.remote.send(Command::Save(vec![(one, theme("Noon", None)), (nomad, theme("Dusk", None))]));
+        game.wait_for("a", "Noon");
+        game.write(r#""event":"LaunchVessel","VesselType":"lander01","VesselType_Localised":"Nomad","Loadout":"base","ID":44,"PlayerControlled":true"#);
+        game.wait_for("a", "Dusk");
+        game.write(r#""event":"DockSRV","SRVType":"lander01","SRVType_Localised":"Nomad","ID":44"#);
+        game.wait_for("a", "Noon");
+        game.write(r#""event":"LaunchVessel","VesselType":"lander01","VesselType_Localised":"Nomad","Loadout":"base","ID":44,"PlayerControlled":true"#);
+        game.wait_for("a", "Dusk");
     }
 
     #[test]
@@ -1372,7 +1402,7 @@ mod tests {
         game.remote.send(Command::Save(vec![(one, theme("Dawn", None)), (foot.clone(), theme("Dusk", None))]));
         game.wait_for("a", "Dawn");
         game.remote.send(Command::Remove(foot.clone()));
-        game.view("one row", |v| v.vehicles.len() == 1);
+        game.view("no such row", |v| !v.vehicles.iter().any(|v| v.vehicle == foot));
         game.write(r#""event":"Disembark","SRV":false,"Taxi":false,"Multicrew":false,"ID":7"#);
         game.wait_for("a", "Dusk");
     }

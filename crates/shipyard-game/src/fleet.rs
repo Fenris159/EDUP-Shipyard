@@ -156,6 +156,24 @@ impl<S: Clone + PartialEq + Serialize + DeserializeOwned> Fleet<S> {
         }
     }
 
+    /// Lists every kind that has no row yet. One that was taken off the list stays off.
+    pub fn add_kinds(&mut self, fid: &str, slots: &S) -> bool {
+        let entries = self.commanders.entry(fid.into()).or_default();
+        let len = entries.len();
+        for kind in KINDS {
+            let vehicle = Vehicle::Kind(kind.into());
+            if !entries.iter().any(|e| e.vehicle == vehicle) {
+                entries.push(Entry {
+                    vehicle,
+                    ship: None,
+                    slots: slots.clone(),
+                    removed: false,
+                });
+            }
+        }
+        entries.len() != len
+    }
+
     pub fn slots(&self, fid: &str, vehicle: &Vehicle) -> Option<&S> {
         self.commanders
             .get(fid)?

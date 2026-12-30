@@ -193,11 +193,16 @@ pub mod frontier { /* login and fleet */ }
 
 **Vehicles** (the state machine is in SrvSurvey-XP, `src/SrvSurvey.Core/Journal/JournalSessionState.cs`
 and `src/SrvSurvey.Desktop/Configuration/OverlayVehicleCatalog.cs`): `Loadout`, `LoadGame` (its `Ship` may be a ship, an SRV, the Nomad or a
-suit), `ShipyardSwap`, `ShipyardNew`, `LaunchSRV`/`DockSRV`/`SRVDestroyed`, `LaunchFighter`/`DockFighter`/`FighterDestroyed`,
+suit), `ShipyardSwap`, `ShipyardNew`, `LaunchSRV`/`LaunchVessel`/`DockSRV`/`SRVDestroyed`, `LaunchFighter`/`DockFighter`/`FighterDestroyed`,
 `Embark`/`Disembark` (own ship, SRV by `ID`, taxi and multicrew are not the player's ship: keep what is), `SetUserShipName`, `StoredShips`,
-`ShipyardSell`/`SellShipOnRebuy`, `Died`/`Resurrect`, `Shutdown`. The Nomad launches as a `LaunchFighter` with `PlayerControlled: true` and
-docks as a `DockSRV` of type `lander01`: `Status.json` (flags InSRV, InFighter, InMainShip, OnFoot) says which it is; use it to settle what
-the journal leaves open, not as the first source. Settle for 150 ms, so that a burst of lines makes one `Vehicle` event, not three.
+`ShipyardSell`/`SellShipOnRebuy`, `Died`/`Resurrect`, `Shutdown`. The Nomad launches as a `LaunchVessel` with
+`VesselType: lander01` (upper and lower case vary). It docks as a `DockSRV` and is lost as an `SRVDestroyed`, both with `SRVType: lander01`;
+no docking or loss with "Vessel" in its name has been seen. Journals up to August 2026 have its launch as a `LaunchFighter` with
+`PlayerControlled: true` and no type: there `Status.json` (flags InSRV, InFighter, InMainShip, OnFoot) says which it is; use it to settle
+what the journal leaves open, not as the first source. An SRV or vessel of an unknown type is a kind of its own, named by its type, and is
+kept by its `ID` like the known ones. Settle for 150 ms, so that a burst of lines makes one `Vehicle` event, not three.
+When the player gets into an SRV or vessel whose `ID` this journal has not named (it was left out in an earlier session), the older journals
+of the same commander are read back, up to 60, until one names it. If none does, it counts as a Scarab.
 
 **Waiting.** Linux: inotify on the folders, blocked in `poll`, no timer while nothing happens. Windows: the game holds the journal open and
 folder notifications do not come for appended lines, so read the open file every 250 ms while the game runs, and look for a new journal
@@ -215,7 +220,8 @@ Proton). Never walk a whole disk. Two stores in one prefix or on one Windows acc
 PR 94 (`source_v3/src/Helpers/FrontierFleet.mjs`): the
 owned-ship ID and the model together are a ship; a renamed ship keeps its slots; an ID used again by another model starts anew; two ships
 of one model stay two; a refresh from Frontier takes away sold ships that came from Frontier and keeps the others. A vehicle seen for the
-first time gets the slots of what is loaded at that moment (the caller passes them). `slots(vehicle)`, `set_slots`, `remove`, `list` in the
+first time gets the slots of what is loaded at that moment (the caller passes them). The kinds are listed as soon as the commander is known
+(`add_kinds`), with *Keep* and *Same*; one that was taken off the list stays off until it is boarded. `slots(vehicle)`, `set_slots`, `remove`, `list` in the
 order: ships by model name then nickname, then the kinds (On foot, Nomad, SRV Scarab, SRV Scorpion, SRV Rhino, Fighters).
 
 **Frontier** (`git ... show origin/frontier-oAuth2-shipyard:source_v3/src/Helpers/FrontierApi.js` and `FRONTIER_OAUTH.md` are the reference;
