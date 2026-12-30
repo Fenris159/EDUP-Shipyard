@@ -28,6 +28,7 @@ def version():
 
 def changelog():
     text = (ROOT / "CHANGELOG.md").read_text()
+    text = re.sub(r"^## Unreleased\n.*?(?=^## )", "", text, flags=re.M | re.S)
     parts = re.split(r"^## (\S+) \((\d{4}-\d\d-\d\d)\)\n", text, flags=re.M)[1:]
     found = [(v, day, notes.strip()) for v, day, notes in zip(*[iter(parts)] * 3)]
     if not found or len(found) != len(re.findall(r"^## ", text, flags=re.M)):
@@ -86,6 +87,7 @@ def check(tag=None):
         (not changelog()[0][2], f"CHANGELOG.md has no notes for {short}"),
         (old != new, "the metainfo file has other notes than CHANGELOG.md: run tools/release.py write"),
         (tag and tag != f"v{short}", f"the tag is {tag}, and this is v{short}"),
+        (tag and "\n## Unreleased\n" in (ROOT / "CHANGELOG.md").read_text(), "CHANGELOG.md still has notes under Unreleased"),
     ]:
         if wrong:
             sys.exit(text)

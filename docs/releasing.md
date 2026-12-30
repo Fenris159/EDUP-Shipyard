@@ -2,6 +2,7 @@
 
 1. Write what changed at the top of `CHANGELOG.md`, for the players: `## 1.1 (2027-01-31)`, then a sentence or a list. These notes become the
    description of the release on GitHub and what Linux app managers show under "What's new".
+   Until there is a version, notes stand under `## Unreleased`; that heading has to be gone before the tag.
 2. Set the version in `Cargo.toml` (`1.1.0` there is `1.1` everywhere else) and run:
 
    ```

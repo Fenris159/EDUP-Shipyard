@@ -104,32 +104,48 @@ fn missing_file_keep_and_no_op() {
 }
 
 #[test]
-fn the_numbers_of_new_rows_may_change_places() {
-    let overglow = "\"pwa_rock_overglow\":{\"scalar\":0.5}";
-    let limpet = "\"radar_limpet\":{\"h\":120}";
-    for (first, second) in [(overglow, limpet), (limpet, overglow)] {
-        let mut f = Folder::new();
-        fs::write(
-            &f.settings,
-            format!("{{\"fss_details\":\"on\",\"params\":{{{first},{second}}}}}"),
-        )
-        .unwrap();
-        f.preset(
-            "Limpets",
-            json!({"version": 2, "theme": true, "params": {"radar_limpet": {"h": 90}}}),
-        );
-        f.apply("Limpets", "", "", true);
-        let v = f.current();
+fn each_ship_gets_its_own_cockpit_lights() {
+    let mut f = Folder::new();
+    f.preset(
+        "Violet",
+        json!({"version": 2, "theme": true, "params": {
+            "seat_radar": {"h": 260},
+            "light_left": {"h": 260},
+            "footwell_left": {"h": 260, "flag": false, "colours_from": "seat_radar"},
+        }}),
+    );
+    f.preset(
+        "Without lights",
+        json!({"version": 2, "theme": true, "params": {"radar_player_wing": {"h": 90}}}),
+    );
+    // The player has dimmed one light, and an edup-next newer than this program has a row more.
+    let dimmed = json!({"stock": true, "brightness": 0.5, "alpha": 0.75});
+    f.set(json!({"fss_details": "on", "params": {"seat_instruments": dimmed, "light_of_tomorrow": {"h": 7}}}));
+    let kept = |v: &Value| {
         assert_eq!(v["fss_details"], "on");
-        assert_eq!(v["params"]["radar_limpet"]["h"], 90);
-        assert_eq!(v["params"]["pwa_rock_overglow"]["scalar"], 0.5);
-        let rows: Vec<_> = v["params"].as_object().unwrap().keys().collect();
-        assert!(
-            first.contains(rows[0]) && second.contains(rows[1]),
-            "{rows:?}"
-        );
-        assert!(!f.hud.loaded().primary.edited);
-    }
+        let row = &v["params"]["seat_instruments"];
+        assert_eq!(row["stock"], true);
+        assert_eq!(row["brightness"], 0.5);
+        assert_eq!(row["alpha"], 0.75);
+        assert_eq!(v["params"]["light_of_tomorrow"], json!({"h": 7}));
+    };
+
+    f.apply("Violet", "", "", true);
+    let v = f.current();
+    assert_eq!(v["params"]["seat_radar"]["h"], 260);
+    assert_eq!(v["params"]["light_left"]["h"], 260);
+    assert_eq!(v["params"]["footwell_left"]["colours_from"], "seat_radar");
+    kept(&v);
+
+    f.apply("Without lights", "", "", true);
+    let v = f.current();
+    let rows: Vec<_> = v["params"].as_object().unwrap().keys().collect();
+    assert_eq!(
+        rows,
+        ["radar_player_wing", "seat_instruments", "light_of_tomorrow"]
+    );
+    kept(&v);
+    assert!(!f.hud.loaded().primary.edited);
 }
 
 #[test]

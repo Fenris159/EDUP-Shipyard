@@ -38,6 +38,11 @@ struct Meta {
     parent: Option<usize>,
     rest: Option<u8>,
     panel: Option<[usize; 3]>,
+    // Of a light in the cockpit: the lights whose colour it can take ("Same as"), and the row for the whole group, which it goes by
+    // while it is unset.
+    #[serde(default)]
+    lights: Vec<usize>,
+    whole: Option<usize>,
 }
 
 static ROWS: LazyLock<Vec<Meta>> =
@@ -72,7 +77,9 @@ fn canonical(key: &str) -> &str {
 const MODES: [&str; 3] = ["stock", "hue_rotate", "colorize"];
 // "Stock" on a row that follows another one: the game's own colour, whatever that one is set to. The file says it in a field beside
 // the mode, since an older edup-next refuses a mode it does not know.
+// A light in the cockpit has it only with a brightness or opacity of the player's: the game's colour, dimmed.
 const GAME: usize = 3;
+const LIGHT_BRIGHTNESS: f32 = 3.;
 const EFFECTS: [&str; 7] = [
     "none",
     "vert_gradient",
@@ -144,6 +151,9 @@ impl Meta {
     fn coloured(&self) -> bool {
         matches!(self.kind, Palette | Color)
     }
+    fn light(&self) -> bool {
+        !self.lights.is_empty()
+    }
     fn panel_base(&self) -> bool {
         self.panel.is_some_and(|p| ROWS[p[0]].key == self.key)
     }
@@ -192,18 +202,28 @@ impl Row {
     fn is_game(&self) -> bool {
         self.set && self.mode == GAME
     }
+    fn has_colour(&self) -> bool {
+        self.set && self.mode != GAME
+    }
 
     fn clean(&mut self, m: &Meta) {
+        if m.light() {
+            self.brightness = limit(self.brightness, 0., LIGHT_BRIGHTNESS, 1.);
+            self.alpha = limit(self.alpha, 0., 1., m.a);
+        }
         if self.mode == GAME {
             let was = *self;
+            let dimmed = (was.brightness - 1.).abs() > 1e-3 || (was.alpha - 1.).abs() > 1e-3;
             *self = m.stock();
-            if was.set && m.game {
+            if was.set && (m.game || m.light() && dimmed) {
                 self.set = true;
                 self.mode = GAME;
-                if m.parent.is_some() {
+                if m.parent.is_some() || m.light() {
                     self.alpha = was.alpha;
                 }
-                if was.link.is_some() {
+                if m.light() {
+                    self.brightness = was.brightness;
+                } else if was.link.is_some() {
                     self.link = was.link;
                     self.flag = was.flag;
                 }
@@ -232,14 +252,12 @@ impl Row {
             self.s3 = limit(self.s3, 0., 1., 0.);
             self.v3 = positive(self.v3, 1.);
         }
-        if let Some(to) = self.link
-            && (!self.set
-                || !m.panel_base()
-                || ROWS[to].key == m.key
-                || !ROWS[to].panel_base()
-                || ROWS[to].map())
-        {
-            self.link = None;
+        if let Some(to) = self.link {
+            let panel =
+                m.panel_base() && ROWS[to].key != m.key && ROWS[to].panel_base() && !ROWS[to].map();
+            if !self.set || !(panel || m.lights.contains(&to)) {
+                self.link = None;
+            }
         }
         if let Some(from) = self.alpha_from
             && (!self.set || ROWS[from].key == m.key || !m.coloured() || !ROWS[from].coloured())
@@ -314,13 +332,15 @@ impl Row {
         if m.key == "radar_edge_aa" && fields.contains_key("scalar") {
             row.flag = row.scalar > 0.;
         }
+        let only_linked = fields.contains_key("colours_from") && !row.flag;
         row.clean(m);
-        if fields.contains_key("colours_from")
-            && !row.flag
-            && row.link.is_none()
-            && m.kind == Palette
-        {
-            row = m.stock();
+        if only_linked && row.link.is_none() {
+            if m.light() {
+                row.mode = GAME;
+                row.clean(m);
+            } else if m.kind == Palette {
+                row = m.stock();
+            }
         }
         Ok(row)
     }
@@ -446,9 +466,6 @@ pub struct Look {
     rows: Vec<Row>,
     unknown: Fields,
     extras: BTreeMap<usize, Fields>,
-    // "Rock overglow" stands before the limpets' and missiles' rows or after them, by which of the two edup-next takes up first.
-    // The file tells, and with the other order the game would call the look edited.
-    overglow_last: bool,
 }
 
 pub(crate) fn hash(text: &str) -> String {
@@ -468,7 +485,6 @@ impl Look {
             rows: ROWS.iter().map(Meta::stock).collect(),
             unknown: vec![],
             extras: BTreeMap::new(),
-            overglow_last: false,
         }
     }
     pub fn from_params(params: &Value) -> Result<Self, String> {
@@ -476,13 +492,6 @@ impl Look {
             .as_object()
             .ok_or("The HUD params must be an object.")?;
         let mut look = Self::stock();
-        let place = |key: &str| params.keys().position(|k| k == key);
-        if let Some(overglow) = place("pwa_rock_overglow") {
-            look.overglow_last = colour::NEUTRAL
-                .into_iter()
-                .filter_map(place)
-                .any(|at| at < overglow);
-        }
         for (key, row) in params {
             let fields = row.as_object().ok_or_else(|| {
                 format!("Check the settings for {key}. Each row must be an object.")
@@ -501,6 +510,7 @@ impl Look {
                 look.extras.insert(i, extras);
             }
         }
+        look.break_light_loops();
         Ok(look)
     }
     pub fn params_text(&self) -> String {
@@ -510,13 +520,7 @@ impl Look {
         let mut out = String::with_capacity(1024);
         out.push_str("  \"params\": {");
         let mut sep = "\n    ";
-        let overglow = id("pwa_rock_overglow");
-        for at in 0..self.rows.len() {
-            let i = match at.checked_sub(overglow) {
-                Some(n @ 0..=2) if self.overglow_last => overglow + (n + 1) % 3,
-                _ => at,
-            };
-            let row = &self.rows[i];
+        for (i, row) in self.rows.iter().enumerate() {
             let extras = if with_unknown {
                 self.extras.get(&i)
             } else {
@@ -569,7 +573,6 @@ impl Look {
     }
     pub fn apply_theme(&mut self, theme: &Look) {
         self.clear_analysis();
-        self.overglow_last |= theme.overglow_last;
         let follows = self.on("radar_bracket_match_radar");
         let sets =
             |i: usize| theme.rows[i].set && !(follows && ROWS[i].key == "radar_selected_bracket");
@@ -609,7 +612,18 @@ impl Look {
                     row.clean(m);
                 }
                 Palette | Color | Matrix => {
-                    *row = if sets(i) { theme.rows[i] } else { m.stock() };
+                    *row = if sets(i) {
+                        theme.rows[i]
+                    } else if m.light() && (row.is_game() || row.link.is_some()) {
+                        // The theme has no colour for this light, so it gets the game's and stays as bright as the player has it.
+                        Row {
+                            mode: GAME,
+                            link: None,
+                            ..*row
+                        }
+                    } else {
+                        m.stock()
+                    };
                     // Under the next theme a theme's opacity would count as one the player chose.
                     row.alpha = m.a;
                     row.alpha_from = None;
@@ -623,7 +637,14 @@ impl Look {
             let m = &ROWS[i];
             let mut row = self.rows[i];
             if !row.set {
-                row = self.shown(i);
+                row = if m.light() {
+                    Row {
+                        mode: GAME,
+                        ..m.stock()
+                    }
+                } else {
+                    self.shown(i)
+                };
                 if m.kind == Palette && row.mode == 0 {
                     row.mode = 1;
                     (row.h, row.s, row.v) = (m.h, m.s, m.v);
@@ -635,6 +656,7 @@ impl Look {
             row.clean(m);
             self.rows[i] = row;
         }
+        self.break_light_loops();
     }
 }
 

@@ -65,8 +65,15 @@ const CONTACTS: [&str; 4] = [
     "radar_neutral",
     "radar_wing",
 ];
-// Neutral ships on the radar, until they have a colour of their own.
-pub(super) const NEUTRAL: [&str; 2] = ["radar_limpet", "radar_missile"];
+// What looks like another contact on the radar until it has a colour of its own.
+const LIKE: [(&str, &str); 6] = [
+    ("radar_limpet", "radar_neutral"),
+    ("radar_missile", "radar_neutral"),
+    ("radar_player_hostile", "radar_hostile"),
+    ("radar_player_friendly", "radar_friendly"),
+    ("radar_player_neutral", "radar_neutral"),
+    ("radar_player_wing", "radar_wing"),
+];
 fn contact(i: usize) -> bool {
     (id("radar_hostile")..=id("radar_cargo_wake")).contains(&i)
 }
@@ -91,6 +98,19 @@ fn native_rgb(m: &Meta) -> [f32; 3] {
     } else {
         rgb(m.stock())
     }
+}
+
+fn chain_end(start: usize, next: impl Fn(usize) -> Option<usize>) -> usize {
+    let mut seen = vec![];
+    let mut at = start;
+    while let Some(to) = next(at) {
+        seen.push(at);
+        if seen.contains(&to) {
+            return to;
+        }
+        at = to;
+    }
+    at
 }
 
 fn panel_colour(m: &Meta, panel: Row) -> [f32; 3] {
@@ -119,19 +139,38 @@ impl Look {
     }
 
     fn link_end(&self, base: usize) -> usize {
-        let mut seen = [0; 12];
-        let mut at = base;
-        for n in 0..seen.len() {
-            let Some(next) = self.rows[at].link else {
-                return at;
-            };
-            seen[n] = at;
-            if seen[..=n].contains(&next) {
-                return next;
+        chain_end(base, |at| self.rows[at].link)
+    }
+
+    // The light whose colour this one takes: the one it is linked to, or while it is unset the row for its whole group.
+    fn light_link(&self, i: usize) -> Option<usize> {
+        let row = self.rows[i];
+        let whole = ROWS[i].whole.filter(|&whole| self.rows[whole].has_colour());
+        row.link.or(whole.filter(|_| !row.set))
+    }
+
+    // Lights that follow each other in a circle, as a file can have them, or as they become when a light between them loses its colour:
+    // each goes back to its own colour, or else to the game's.
+    pub(super) fn break_light_loops(&mut self) {
+        let looped = |&i: &usize| {
+            let mut at = self.rows[i].link;
+            for _ in 0..ROWS.len() {
+                match at {
+                    Some(next) if next != i => at = self.light_link(next),
+                    _ => break,
+                }
             }
-            at = next;
+            at == Some(i)
+        };
+        let lights = (0..ROWS.len()).filter(|&i| ROWS[i].light());
+        for i in lights.filter(looped).collect::<Vec<_>>() {
+            let row = &mut self.rows[i];
+            row.link = None;
+            if !row.flag {
+                row.mode = GAME;
+            }
+            row.clean(&ROWS[i]);
         }
-        base
     }
 
     pub(super) fn held(&self, i: usize, drawn: bool) -> Option<usize> {
@@ -176,14 +215,19 @@ impl Look {
 
     // The old radar tint colours the contacts, until one of them has a colour of its own.
     fn tinted(&self) -> bool {
-        let coloured = |i: usize| self.rows[i].set && !self.rows[i].is_game();
+        let coloured = |i: usize| self.rows[i].has_colour();
         self.rows[id("radar_matrix")].set
             && !(id("radar_hostile")..=id("radar_cargo_wake")).any(coloured)
-            && !NEUTRAL.into_iter().any(|key| coloured(id(key)))
+            && !LIKE.iter().any(|(key, _)| coloured(id(key)))
     }
 
     /// The row whose setting draws this one. None: the game's own colour, also where that row is on "Stock".
     pub(super) fn source(&self, i: usize) -> Option<usize> {
+        if ROWS[i].light() {
+            let end = chain_end(i, |at| self.light_link(at));
+            let row = self.rows[end];
+            return (row.has_colour() && (row.link.is_none() || row.flag)).then_some(end);
+        }
         self.setting(i).filter(|&at| !self.rows[at].is_game())
     }
 
@@ -207,8 +251,8 @@ impl Look {
         let own = |key: &str| self.own(id(key));
         let first_contact = || CONTACTS.into_iter().find_map(own);
         let matrix = || self.tinted().then(|| id("radar_matrix"));
-        if NEUTRAL.contains(&key) {
-            return Some(id("radar_neutral"));
+        if let Some((_, other)) = LIKE.iter().find(|(contact, _)| *contact == key) {
+            return Some(id(other));
         }
         if contact(i) {
             return matrix();
@@ -357,6 +401,13 @@ impl Look {
         let mut value = m.stock();
         if m.parent.is_some() && self.rows[i].set {
             value.alpha = self.rows[i].alpha;
+        }
+        if m.light() {
+            // No swatch shows a light. Only the opacity of an unset one is asked for: its whole row's.
+            if let Some(whole) = m.whole.filter(|&whole| self.rows[whole].set) {
+                value.alpha = self.rows[whole].alpha;
+            }
+            return value;
         }
         let Some(from) = self.source(i) else {
             return value;

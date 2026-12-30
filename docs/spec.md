@@ -37,8 +37,14 @@ player chose and numbers the player set stay. A preset **without** it is a whole
 file. Nothing of a colour stands beside it, only a part's opacity. `game` in the table names the rows that may have it; on any other the row is
 unset. A theme replaces it as it replaces a colour.
 
-**The place of a row** in the table decides its place in the text, and so the hash. `pwa_rock_overglow` comes before or after `radar_limpet` and
-`radar_missile`, by which of the two edup-next takes up first; a look keeps the order its file has.
+**Lights in the cockpit** (`lights` in the table names the ones a light can follow):
+
+- `colours_from` takes only the colour of the other light. Brightness (0 to 3) and opacity (0 to 1) stay the row's own.
+- `"stock": true` is the game's colour at a brightness or opacity of the player's. With both at 1 the row is unset.
+- An unset part of a group goes by the group's row (`whole`).
+- A link that cannot be, or that closes a circle, is taken off: the light has its own colour if it had one (`flag`), else the game's.
+- A theme without a colour for a light gives it the game's, at the opacity the player chose. A light that was on the game's colour or followed
+  another one keeps its brightness too.
 
 ## 2. Words
 
@@ -65,9 +71,9 @@ any Unicode. Nothing here writes into the game folder.
 
 ### 3.1 `shipyard-hud`
 
-`data/schema.json` lists every row of the settings: key, kind, defaults, range, and the row it follows. `data/presets.json` holds the built-in
-looks. `tests/data/themes.jsonl.gz` holds expected results, `{base, theme, look, hash, base_hash}`, each a text as it stands in the settings
-file. **`apply_theme` must reproduce every one byte for byte.**
+`data/schema.json` lists every row of the settings: key, kind, defaults, range, and the rows it follows or can follow. `data/presets.json`
+holds the built-in looks. `tests/data/themes.jsonl.gz` holds expected results, `{base, theme, look, hash, base_hash}`, each a text as it
+stands in the settings file. **`apply_theme` must reproduce every one byte for byte.**
 
 ```rust
 pub struct Look { /* all known rows as values, unknown rows verbatim */ }
@@ -148,7 +154,7 @@ A theme with a `ThemeSettings.json` is converted as the themes of edup-next's th
 
 - **Every variable.** `data/elements.json` lists every key of EDHM-UI's templates (all versions there are, ship, on foot and XML) with what
   becomes of it: the rows or numbers it sets and how, or why it has no counterpart. A test fails for a key of a template that is not in the
-  list. Go through all of them and add the counterparts that exist among edup-next's 458 rows.
+  list. Go through all of them and add the counterparts that exist among edup-next's rows.
 - **Themes without `ThemeSettings.json`**: `Startup-Profile.ini`, `Advanced.ini`, `SuitHud.ini`, `XML-Profile.ini` (`key = value`,
   `;` comments, any case, sections, old and new versions; their colours are in another gamma than the JSON's integers: EDHM-UI's own
   conversion code says how). With both, the INI files are what EDHM shows: where they differ, the INI wins and the report says so.

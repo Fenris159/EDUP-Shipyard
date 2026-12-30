@@ -2,6 +2,16 @@
 
 One section per version, the newest first. The release on GitHub and the app managers show it as it is here ([docs/releasing.md](docs/releasing.md)).
 
+## Unreleased
+
+For an edup-next that is not released yet. 0.1.0-alpha.10 and alpha.11 leave the new settings out. **Update edup-next first if you have alpha.11 and dimmed a console light in the cockpit:** under a theme without a colour for that light, alpha.11 would put it back to full opacity and show the theme as edited.
+
+- **Every ship has its own cockpit lights.** The next edup-next can colour the lights around your seat, at your feet and in the rest of the cockpit, in ships, SRVs and the Nomad. Shipyard now changes them with the theme. Version 1.2.1 does not know them: it leaves out the light colours of a theme, and lights that you coloured in the game stay that way in every ship.
+- **A light that you only dimmed stays dimmed.** If a theme has no colour for a light, the light is on the game's colour and keeps the brightness and opacity you gave it there. A light that you gave a colour of your own keeps only its opacity.
+- **"Same as" between lights:** a light that takes its colour from another one does so in themes too.
+- **Other new settings:** colours for the ships of other players on the radar, and for the crosshair and the signal wave of the system scanner.
+- **Fixed for alpha.11:** with your own setting of Rock overglow, a theme that colours limpets or missiles was shown as edited in the game's menu, though nobody had changed it.
+
 ## 1.2.1 (2026-12-30)
 
 - **SRVs, the Nomad, fighters and your suit are in the list from the start.** You can choose their themes before you have been in one. Until you do, they leave the HUD as it is. A row that you do not need can be removed; it comes back when you board that vehicle.
