@@ -185,6 +185,10 @@ impl FoundFiles {
     fn set_matrix(&mut self, m: [[f64; 3]; 3], source: Matrix, origin: &mut Matrix) {
         self.matrix_changed |= self.matrix.is_some_and(|prev| prev != m);
         self.matrix = Some(m);
+        self.game_matrix = matches!(
+            source,
+            Matrix::GraphicsConfiguration | Matrix::GraphicsConfigurationOverride
+        );
         *origin = source;
         for (i, row) in m.iter().enumerate() {
             for (key, v) in ["x", "y", "z"].iter().zip(row) {
@@ -279,7 +283,6 @@ pub(super) fn read_theme(
             return Err(format!("Check the value for {}.", e.what));
         }
     }
-    data.game_colours = true;
     let name = if name.is_empty() {
         data.title.as_deref().unwrap_or("EDHM theme")
     } else {

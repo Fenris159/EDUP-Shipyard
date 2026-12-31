@@ -20,42 +20,20 @@ impl FoundFiles {
     pub(super) fn extra(&self, out: &mut Rows, t: &Palette, catalog: &[Element]) {
         let c = |k, m| self.colour(k, m, ORANGE);
         let blue = |k, m| self.colour(k, m, CYAN);
-        let by = |k| self.strength(k);
-        let ratio = |k: &str, base: f64| self.values.get(k).copied().unwrap_or(base) / base;
+        let by = |k| self.light(k);
         let old_lights = self.values.contains_key("y68");
         for e in catalog.iter().filter(|e| e.applies(false, old_lights)) {
             if let Some(mode) = e.paint {
                 let col = self.colour(e.id(), mode, if e.blue { CYAN } else { ORANGE });
-                let scale = e.slider.map_or(1., |k| ratio(k, e.base.unwrap_or(1.)));
+                let scale = e.slider.map_or(1., by);
                 out.put(&e.rows, col.map(|x| x.dim(scale, 0.35)), 0.3, None);
             }
         }
-        if self.mode("y68") == 101 {
-            for (key, row) in [("x70", "light_left"), ("x71", "light_right")] {
-                out.put(
-                    &[row],
-                    c(key, "y68").map(|x| x.dim(by("w71"), 0.3)),
-                    0.3,
-                    None,
-                );
-            }
-        }
-        let panels = [
-            "sf_left_panel",
-            "sf_right_panel",
-            "sf_role_panel",
-            "sf_menus",
-            "sf_other_ui",
-            "sf_gal_sys_maps",
-        ];
-        out.scale(&panels, by("w76"), 0.45);
         out.scale(
             &[
                 "sf_left_panel_icons",
                 "sf_right_panel_icons",
                 "sf_role_panel_icons",
-                "sf_menus_icons",
-                "sf_other_ui_icons",
             ],
             by("w53"),
             0.45,
@@ -103,15 +81,12 @@ impl FoundFiles {
         if self.mode("z107") == 100 {
             out.put(
                 &["hud_descent_alt_number"],
-                alt.map(|x| x.dim(ratio("x97", 0.9), 0.45)),
+                alt.map(|x| x.dim(by("x97"), 0.45)),
                 0.45,
                 None,
             );
         }
-        let approach = c("x52", "x140").map(|x| {
-            let warning = if x.good() { C(26.1, 1., x.2) } else { x };
-            warning.dim(by("w52"), 0.4)
-        });
+        let approach = c("x52", "x140").map(|x| x.dim(by("w52"), 0.4));
         out.put(
             &[
                 "hud_cruise_speed_number",
@@ -191,38 +166,12 @@ impl FoundFiles {
             ("hud_tgt_shield_percent", "z120"),
         ] {
             if by(key) != 1. {
-                let percent = c("x88", "z105")
-                    .filter(|x| !x.red())
-                    .map(|x| x.dim(by(key), 0.45));
+                let percent = c("x88", "z105").map(|x| x.dim(by(key), 0.45));
                 out.put(&[target], percent, 0.45, None);
             }
         }
-        let safe = [t["Main"], t["Second"], t["Analysis"]]
-            .into_iter()
-            .find(|x| x.good())
-            .unwrap_or(t["Friendly"]);
-        let outer = if self.mode("z105") == 100 {
-            "x203"
-        } else {
-            "x228"
-        };
-        if c(outer, "z105").is_some_and(|x| x.red()) {
-            out.put(
-                &[
-                    "hud_own_shield_outer",
-                    "hud_tgt_shield_outer",
-                    "shield_full",
-                ],
-                Some(safe),
-                0.6,
-                None,
-            );
-        }
-        if blue("x34", "y30").is_some_and(|x| x.red()) {
-            out.put(&["on_foot_shield_ring_outer"], Some(safe), 0.6, None);
-        }
         if self.uses_matrix("y30") {
-            let ring = blue("x34", "y30").filter(|x| !x.red());
+            let ring = blue("x34", "y30");
             out.put(
                 &[
                     "on_foot_shield_ring_outer",
@@ -234,9 +183,9 @@ impl FoundFiles {
                 None,
             );
         }
-        out.scale(&["own_ship_holo_core"], ratio("x132", 0.7), 0.);
-        let target = ratio("y73", 0.5);
-        if let Some(n) = c("x72", "y101").filter(|x| !x.alarm())
+        out.scale(&["own_ship_holo_core"], by("x132"), 0.);
+        let target = by("y73");
+        if let Some(n) = c("x72", "y101")
             && (by("w72") != 1. || target != 1.)
         {
             out.put(
@@ -247,12 +196,12 @@ impl FoundFiles {
             );
         }
         if self.mode("y101") == 100 {
-            for (tone, key, slider, base) in [
-                ("Friendly", "target_holo_friendly", "z73", 0.5),
-                ("Hostile", "target_holo_hostile", "x105", 1.),
-                ("Wing", "target_holo_wing", "y105", 1.),
+            for (tone, key, slider) in [
+                ("Friendly", "target_holo_friendly", "z73"),
+                ("Hostile", "target_holo_hostile", "x105"),
+                ("Wing", "target_holo_wing", "y105"),
             ] {
-                let scale = ratio(slider, base) * target;
+                let scale = by(slider) * target;
                 if self.mode("y112") == 100 || scale != 1. {
                     let colour = if self.mode("y112") == 100 {
                         t[tone]
@@ -308,7 +257,7 @@ impl FoundFiles {
     pub(super) fn legacy(&self) -> Self {
         let mut e = Self {
             matrix: self.matrix,
-            game_colours: true,
+            game_matrix: true,
             ..Self::default()
         };
         for (old, new, scale) in [
@@ -367,12 +316,12 @@ impl FoundFiles {
         }
         for (name, c) in &mut out.colours {
             if name.ends_with("_fonts") {
-                *c = c.dim(self.strength("w151"), 0.45);
+                *c = c.dim(self.light("w151"), 0.45);
             }
         }
         out.scale(
             &["hud_analysis_arc_left", "hud_analysis_arc_right"],
-            self.strength("x122"),
+            self.light("x122"),
             0.35,
         );
         if self.mode("x157") == 1 {
@@ -399,13 +348,13 @@ impl FoundFiles {
                         matrix: Some(m),
                         ..Self::default()
                     };
-                    out.put(keys, e.through(ORANGE), 0.45, None);
+                    out.put(keys, e.body(), 0.45, None);
                 }
             }
         }
         out.scale(
             &["sf_left_panel", "sf_right_panel", "sf_role_panel"],
-            self.strength("z157"),
+            self.light("z157"),
             0.45,
         );
     }

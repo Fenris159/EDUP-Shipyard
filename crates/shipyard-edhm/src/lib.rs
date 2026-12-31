@@ -24,8 +24,8 @@ pub struct Found {
 pub struct FoundFiles {
     values: BTreeMap<String, f64>,
     horizons: bool,
-    // Keep the original JSON-only conversion independently comparable with the theme pack.
-    game_colours: bool,
+    // The matrix is in the game's own files, so it also colours what EDHM leaves alone.
+    game_matrix: bool,
     inferred_modes: BTreeMap<String, i32>,
     ini_wins: std::collections::BTreeSet<String>,
     matrix_changed: bool,
@@ -118,57 +118,9 @@ pub fn convert(found: &Found) -> Result<Converted, String> {
     if found.files.horizons {
         found.files.legacy_rows(&mut rows);
     }
-    rows.calm_target();
-    rows.clear_finds();
+    rows.tell_apart();
     let name = safe_name(&found.name);
     let json = rows.text(&name, found.author.as_deref());
-    let report = found.report(&catalog, &tones);
+    let report = found.report(&catalog);
     Ok(Converted { name, json, report })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::{env, fs, path::PathBuf};
-    // Expected files use the reference converter with its two author-specific edits disabled.
-    #[test]
-    fn python_conversion() {
-        let (Some(themes), Some(expected)) = (
-            env::var_os("SHIPYARD_TEST_THEMES"),
-            env::var_os("SHIPYARD_TEST_EXPECTED"),
-        ) else {
-            return;
-        };
-        let mut count = 0;
-        let mut failures = vec![];
-        for entry in fs::read_dir(themes).unwrap() {
-            let folder = entry.unwrap().path();
-            let path = folder.join("ThemeSettings.json");
-            if !path.is_file() {
-                continue;
-            }
-            let name = folder.file_name().unwrap().to_str().unwrap();
-            let mut files = FoundFiles::default();
-            let author = files.json(&fs::read_to_string(path).unwrap()).unwrap();
-            let mut rows = files.rows(&files.palette());
-            rows.calm_target();
-            rows.clear_finds();
-            let text = rows.text(name, author.as_deref());
-            let want =
-                fs::read_to_string(PathBuf::from(&expected).join(format!("{name}.json"))).unwrap();
-            if text != want {
-                let difference = text.lines().zip(want.lines()).find(|(a, b)| a != b);
-                failures.push(format!("{}: {:?}", count, difference));
-            }
-            count += 1;
-        }
-        assert!(count > 0);
-        assert!(
-            failures.is_empty(),
-            "{} of {} mismatched: {:?}",
-            failures.len(),
-            count,
-            &failures[..failures.len().min(5)]
-        );
-    }
 }

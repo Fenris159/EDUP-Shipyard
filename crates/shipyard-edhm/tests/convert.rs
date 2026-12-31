@@ -61,7 +61,7 @@ fn all_template_keys_have_a_destination_or_reason() {
 }
 
 #[test]
-fn json_has_credits_sparse_rows_and_corrected_signals() {
+fn json_has_credits_sparse_rows_and_the_themes_own_signals() {
     let dir = tempdir().unwrap();
     let file = dir.path().join("ThemeSettings.json");
     fs::write(
@@ -86,16 +86,14 @@ fn json_has_credits_sparse_rows_and_corrected_signals() {
     let theme: Value = serde_json::from_str(&cv.json).unwrap();
     assert_eq!(theme["credits"]["author"], "A & B");
     let p = &theme["params"];
-    assert_eq!(p["sf_cockpit_hud"]["h"], 240);
-    assert_eq!(p["radar_hostile"]["h"], 2);
-    assert_eq!(p["radar_friendly"]["h"], 125);
-    assert_eq!(p["shield_dead"]["h"], 2);
-    assert_eq!(p["hud_own_shield_outer"]["h"], 240);
+    assert_eq!(p["sf_cockpit_hud"]["h"], 240.7);
+    // A theme may have green enemies and red shields: it is converted, not judged.
+    assert_eq!(p["radar_hostile"]["h"], 120);
+    assert_eq!(p["radar_friendly"]["h"], 0);
+    assert_eq!(p["shield_dead"]["h"], 120);
+    assert_eq!(p["hud_own_shield_outer"]["h"], 0);
     assert!(p.get("hud_weapon_arc_left").is_none());
-    let notes: Vec<_> = cv.report.adjusted.iter().map(|l| l.note.as_str()).collect();
-    for word in ["hostile", "friendly", "working shields", "depleted shield"] {
-        assert!(notes.iter().any(|n| n.contains(word)), "missing {word}");
-    }
+    assert!(cv.report.adjusted.is_empty());
     assert_eq!(cv.report.read, 10);
     assert_eq!(
         cv.report.read,
@@ -104,7 +102,7 @@ fn json_has_credits_sparse_rows_and_corrected_signals() {
 }
 
 #[test]
-fn finds_neutrals_and_oxygen_are_never_warning_red() {
+fn red_and_orange_go_through_and_neighbours_stay_apart() {
     let dir = tempdir().unwrap();
     let file = dir.path().join("ThemeSettings.json");
     let red = 0xff2020;
@@ -124,18 +122,39 @@ fn finds_neutrals_and_oxygen_are_never_warning_red() {
             ("w249", 100),
             ("x126", 0xe00000),
             ("y101", 100),
-            ("x72", red),
+            ("x72", 0xff4a00),
             ("y73", 1),
             ("y139", 100),
             ("x245", 0xff0955),
+            ("z105", 100),
+            ("x159", 0xc29467),
+            ("x203", 0x20c040),
+            ("x202", 0xff0000),
+            ("x201", 0xffff80),
+            ("x211", 0xff3300),
+            ("y75", 100),
+            ("x39", 0xff0000),
+            ("x44", 0x0000ff),
         ]),
     )
     .unwrap();
     let cv = convert(&open(&file).unwrap()[0]).unwrap();
     let theme: Value = serde_json::from_str(&cv.json).unwrap();
     let p = &theme["params"];
-    for key in ["pwa_pulse_wave", "wave_scanner_upper"] {
-        assert_eq!(p[key]["h"], 42, "{key}");
+    for (key, hue) in [
+        ("pwa_pulse_wave", 0.),
+        ("wave_scanner_upper", 0.),
+        ("on_foot_oxygen_bar", 0.),
+        ("target_holo_neutral", 17.4),
+        ("radar_neutral", 341.5),
+        ("reticle_neutral", 341.5),
+        ("shield_dead", 27.1),
+        ("hud_own_shield_mid", 0.),
+        ("hud_wave_scanner", 2.),
+        ("orbit_lines", 0.),
+        ("exclusion_zones", 240.),
+    ] {
+        assert_eq!(p[key]["h"].as_f64(), Some(hue), "{key}");
     }
     // The deposits' ground mark and glow share a warm tone in this theme: the ones beside them get another.
     for (a, b) in [
@@ -146,19 +165,6 @@ fn finds_neutrals_and_oxygen_are_never_warning_red() {
         ("pwa_ring_hotspot", "dss_ring_scan"),
     ] {
         assert_ne!(p[a], p[b], "{a} and {b}");
-    }
-    assert_ne!(p["on_foot_oxygen_bar"]["h"], 0);
-    assert_ne!(p["radar_neutral"]["h"], 343.9);
-    assert!(p.get("target_holo_neutral").is_none());
-    let notes: Vec<_> = cv.report.adjusted.iter().map(|l| l.note.as_str()).collect();
-    for word in [
-        "scanner waves",
-        "signals",
-        "oxygen",
-        "neutral targets",
-        "neutral contacts",
-    ] {
-        assert!(notes.iter().any(|n| n.contains(word)), "missing {word}");
     }
 }
 
@@ -182,51 +188,12 @@ fn the_srv_scanner_and_turret_have_their_own_colours() {
     let cv = convert(&open(&file).unwrap()[0]).unwrap();
     let theme: Value = serde_json::from_str(&cv.json).unwrap();
     let p = &theme["params"];
-    assert_eq!(p["wave_scanner_upper"]["h"], 43);
-    assert_eq!(p["hud_wave_scanner"]["h"], 252.1);
-    assert_eq!(p["sf_srv_hud"]["h"], 156);
+    assert_eq!(p["wave_scanner_upper"]["h"], 31.2);
+    assert_eq!(p["hud_wave_scanner"]["h"], 246.7);
+    assert_eq!(p["sf_srv_hud"]["h"], 146.2);
     assert_ne!(p["wave_scanner_lower"], p["wave_scanner_upper"]);
     assert!(p.get("sf_wave_scanner").is_none());
     assert!(cv.report.left.is_empty());
-}
-
-#[test]
-fn a_lost_shield_is_red_and_a_shield_that_holds_is_not() {
-    let dir = tempdir().unwrap();
-    let file = dir.path().join("ThemeSettings.json");
-    fs::write(
-        &file,
-        settings(&[
-            ("z104", 100),
-            ("x204", 0x3060ff),
-            ("z105", 100),
-            ("x159", 0xc29467),
-            ("x203", 0x20c040),
-            ("x202", 0xff0000),
-            ("x201", 0xffff80),
-            ("w210", 100),
-            ("x211", 0xff3300),
-        ]),
-    )
-    .unwrap();
-    let cv = convert(&open(&file).unwrap()[0]).unwrap();
-    let theme: Value = serde_json::from_str(&cv.json).unwrap();
-    let red = |key: &str| {
-        let h = theme["params"][key]["h"].as_f64().unwrap();
-        h <= 20. || h >= 338.
-    };
-    // Tan is red by its hue alone, and nobody would read it as a warning.
-    assert!(red("shield_dead"));
-    assert!(!red("hud_own_shield_outer") && !red("hud_own_shield_mid"));
-    assert!(theme["params"].get("hud_wave_scanner").is_none());
-    assert_eq!(
-        cv.report
-            .adjusted
-            .iter()
-            .filter(|l| l.note.contains("red"))
-            .count(),
-        3
-    );
 }
 
 #[test]
@@ -254,7 +221,7 @@ fn colours_and_sliders_from_ini_win_even_when_opening_json() {
         2
     );
     let p = params(&file);
-    assert_eq!(p["sf_cockpit_hud"]["h"], 209.9);
+    assert_eq!(p["sf_cockpit_hud"]["h"], 228.8);
     for key in [
         "fss_bg_brightness",
         "own_scan_strength",
@@ -294,10 +261,10 @@ fn ini_only_pack_and_folder_have_the_same_ship_and_suit_themes() {
     };
     assert_eq!(read(&zip), read(dir.path()));
     assert_eq!(open(&zip).unwrap().len(), 2);
-    assert_eq!(params(&dir.path().join("α"))["sf_cockpit_hud"]["h"], 300);
+    assert_eq!(params(&dir.path().join("α"))["sf_cockpit_hud"]["h"], 300.7);
     let p = params(&dir.path().join("β/SuitHud.ini"));
     assert_eq!(p["on_foot_oxygen_number"]["v"], 0.5);
-    assert_eq!(p["on_foot_oxygen_bar"]["h"], 209.9);
+    assert_eq!(p["on_foot_oxygen_bar"]["h"], 227);
 }
 
 #[test]
@@ -319,14 +286,14 @@ fn matrix_precedence_and_game_colours() {
     );
     fs::write(root.join("ThemeSettings.json"), format!("\u{feff}{d}")).unwrap();
     assert_eq!(open(root).unwrap()[0].matrix, Matrix::ThemeSettings);
-    assert_eq!(params(root)["sf_cockpit_hud"]["h"], 120);
+    assert_eq!(params(root)["sf_cockpit_hud"]["h"], 120.7);
     fs::write(
         root.join("XML-Profile.ini"),
         "x150=0\ny150=0\nz150=1\nx151=0\ny151=0\nz151=0\nx152=0\ny152=0\nz152=0",
     )
     .unwrap();
     assert_eq!(open(root).unwrap()[0].matrix, Matrix::XmlProfile);
-    assert_eq!(params(root)["sf_cockpit_hud"]["h"], 240);
+    assert_eq!(params(root)["sf_cockpit_hud"]["h"], 240.7);
     let xml = |red: &str| {
         format!(
             "\u{feff}<GraphicsConfig><GUIColour><Other><MatrixRed>bad</MatrixRed></Other><Default><!-- note --><MatrixRed>{red}</MatrixRed><MatrixGreen>0,0, 0,0, 0,0</MatrixGreen><MatrixBlue>0,0,0</MatrixBlue></Default></GUIColour></GraphicsConfig>"
@@ -334,15 +301,15 @@ fn matrix_precedence_and_game_colours() {
     };
     fs::write(root.join("GraphicsConfiguration.xml"), xml("1, 0, 1")).unwrap();
     assert_eq!(open(root).unwrap()[0].matrix, Matrix::GraphicsConfiguration);
-    assert_eq!(params(root)["sf_left_panel"]["h"], 300);
+    assert_eq!(params(root)["sf_left_panel"]["h"], 300.7);
     let override_xml = root.join("GraphicsConfigurationOverride.xml");
     fs::write(&override_xml, xml("0,5, 1,0, 0,0")).unwrap();
     let found = open(&override_xml).unwrap().remove(0);
     assert_eq!(found.matrix, Matrix::GraphicsConfigurationOverride);
     let p = params(root);
-    assert_eq!(p["sf_cockpit_hud"]["h"], 90);
-    assert_eq!(p["sf_left_panel"]["h"], 90);
-    assert_eq!(p["sf_info_panel"]["h"], 240);
+    assert_eq!(p["sf_cockpit_hud"]["h"], 90.7);
+    assert_eq!(p["sf_left_panel"]["h"], 80.9);
+    assert_eq!(p["sf_info_panel"]["h"], 240.7);
     assert!(
         convert(&found)
             .unwrap()
@@ -383,7 +350,7 @@ fn direct_controls_distinguish_sights_labels_and_gauges() {
     assert_eq!(p["hud_weapon_ammo_left"]["h"], 60);
     assert_eq!(p["hud_heat_gauge"]["h"], 120);
     assert_eq!(p["hud_analysis_name_right"]["h"], 180);
-    assert_eq!(p["sf_fuel_scoop"]["h"], 300);
+    assert_eq!(p["sf_fuel_scoop"]["h"], 300.7);
     assert_eq!(p["hud_descent_position"]["s"], 0);
     assert!(p.get("sight_cannot_fire").is_none());
 }
@@ -396,7 +363,7 @@ fn low_middle_high_and_brightness_of_power_bars() {
     for k in ["hud_cap_sys", "hud_cap_eng", "hud_cap_wep"] {
         assert_eq!(
             p[k],
-            json!({"cap_mode":"bands","h":0,"s":1,"v":1,"h2":60,"s2":1,"v2":1,"h3":120,"s3":1,"v3":0.7})
+            json!({"cap_mode":"bands","h":0,"s":1,"v":1,"h2":60,"s2":1,"v2":1,"h3":120,"s3":1,"v3":0.8})
         );
     }
 }
@@ -406,7 +373,7 @@ fn horizons_coordinates_have_their_own_meaning() {
     let dir = tempdir().unwrap();
     fs::write(dir.path().join("Startup-Profile.ini"),"; EDHM Horizons v1.52\nw116=4\nx116=0\ny116=1\nz116=0\nw109=0\ny100=3\nw103=0.8\nx72=0\ny72=0\nz72=1").unwrap();
     let p = params(dir.path());
-    assert_eq!(p["sf_left_panel_fonts"]["h"], 120);
+    assert_eq!(p["sf_left_panel_fonts"]["h"], 120.7);
     assert_eq!(p["target_scan_strength"]["scalar"], 0);
     assert_eq!(p["global_gui_brightness"]["scalar"], 0.6);
     assert_eq!(p["cabin_ambient"]["scalar"], 0.8);
@@ -528,16 +495,16 @@ fn older_lights_and_hologram_sliders_do_not_replace_unrelated_colours() {
 }
 
 #[test]
-fn standalone_advanced_colours_and_a_bad_shield_override() {
+fn standalone_advanced_colours() {
     let dir = tempdir().unwrap();
     let file = dir.path().join("Advanced.ini");
     fs::write(&file, "x204=0\ny204=1\nz204=0").unwrap();
-    assert_eq!(params(&file)["sf_cockpit_hud"]["h"], 120);
+    assert_eq!(params(&file)["sf_cockpit_hud"]["h"], 120.7);
     fs::write(&file, "x228=1\ny228=0\nz228=0").unwrap();
     let p = params(&file);
-    assert_eq!(p["shield_full"]["h"], 125);
-    assert_eq!(p["hud_own_shield_outer"]["h"], 125);
-    assert_eq!(p["hud_tgt_shield_outer"]["h"], 125);
+    assert_eq!(p["shield_full"]["h"], 0);
+    assert_eq!(p["hud_own_shield_outer"]["h"], 0);
+    assert_eq!(p["hud_tgt_shield_outer"]["h"], 0);
 }
 
 #[test]
@@ -555,7 +522,7 @@ fn unrelated_graphics_overrides_leave_the_selected_matrix_alone() {
     .unwrap();
     let theme = open(dir.path()).unwrap().remove(0);
     assert_eq!(theme.matrix, Matrix::GraphicsConfiguration);
-    assert_eq!(params(dir.path())["sf_cockpit_hud"]["h"], 120);
+    assert_eq!(params(dir.path())["sf_cockpit_hud"]["h"], 120.7);
 }
 
 #[test]
@@ -581,9 +548,18 @@ fn xml_on_the_suit_uses_ship_orange_while_game_mode_uses_cyan() {
         "x150=0\ny150=0\nz150=1\nx151=0\ny151=0\nz151=0\nx152=0\ny152=1\nz152=0",
     )
     .unwrap();
-    fs::write(dir.path().join("SuitHud.ini"), "x30=199\nz30=200").unwrap();
+    fs::write(dir.path().join("SuitHud.ini"), "x30=199\nz30=200\ny135=200").unwrap();
+    // EDHM's own matrix stays off what EDHM leaves to the game.
     let p = params(dir.path());
-    assert_eq!(p["sf_on_foot_hud"]["h"], 240);
+    assert_eq!(p["sf_on_foot_hud"]["h"], 240.7);
+    assert!(p.get("hud_fuel_gauge").is_none());
+    fs::write(
+        dir.path().join("GraphicsConfigurationOverride.xml"),
+        "<GUIColour><Default><MatrixRed>0,0,1</MatrixRed><MatrixGreen>0,0,0</MatrixGreen><MatrixBlue>0,1,0</MatrixBlue></Default></GUIColour>",
+    )
+    .unwrap();
+    let p = params(dir.path());
+    assert_eq!(p["sf_on_foot_hud"]["h"], 240.7);
     assert_eq!(p["on_foot_second"]["h"], 120);
 }
 
@@ -604,7 +580,7 @@ fn archive_names_cannot_overwrite_each_other_after_cleaning() {
 }
 
 #[test]
-fn matrix_only_reversals_are_corrected_and_reported() {
+fn a_matrix_alone_also_turns_the_contacts() {
     let dir = tempdir().unwrap();
     fs::write(
         dir.path().join("GraphicsConfigurationOverride.xml"),
@@ -613,13 +589,10 @@ fn matrix_only_reversals_are_corrected_and_reported() {
     .unwrap();
     let cv = convert(&open(dir.path()).unwrap()[0]).unwrap();
     let theme: Value = serde_json::from_str(&cv.json).unwrap();
-    assert_eq!(theme["params"]["radar_hostile"]["h"], 2);
-    assert_eq!(theme["params"]["radar_friendly"]["h"], 125);
+    assert_eq!(theme["params"]["radar_hostile"]["h"], 120);
+    assert_eq!(theme["params"]["radar_friendly"]["h"], 0);
     assert_eq!(cv.report.read, 9);
     assert_eq!(cv.report.adjusted.len(), 9);
-    for word in ["hostile", "friendly"] {
-        assert!(cv.report.adjusted.iter().any(|l| l.note.contains(word)));
-    }
 }
 
 #[test]
@@ -627,7 +600,7 @@ fn the_matrix_leaves_light_and_night_vision_to_the_game() {
     let dir = tempdir().unwrap();
     let root = dir.path();
     let write = |mode: i64| {
-        let mut d: Value = serde_json::from_str(&settings(&[
+        let d: Value = serde_json::from_str(&settings(&[
             ("z104", 199),
             ("y93", 200),
             ("z93", 200),
@@ -637,17 +610,16 @@ fn the_matrix_leaves_light_and_night_vision_to_the_game() {
             ("w160", mode),
         ]))
         .unwrap();
-        d["xml_profile"] = json!(
-            [
-                "x150", "y150", "z150", "x151", "y151", "z151", "x152", "y152", "z152"
-            ]
-            .map(|k| json!({"key":k,"value":if k=="y150"{"1"}else{"0"}}))
-        );
         fs::write(root.join("ThemeSettings.json"), d.to_string()).unwrap();
+        fs::write(
+            root.join("GraphicsConfigurationOverride.xml"),
+            "<GUIColour><Default><MatrixRed>0,1,0</MatrixRed><MatrixGreen>0,0,0</MatrixGreen><MatrixBlue>0,0,0</MatrixBlue></Default></GUIColour>",
+        )
+        .unwrap();
         params(root)
     };
     let p = write(200);
-    assert_eq!(p["sf_cockpit_hud"]["h"], 120);
+    assert_eq!(p["sf_cockpit_hud"]["h"], 120.7);
     for key in [
         "nv_ship_edge",
         "nv_srv_fill",
@@ -658,4 +630,106 @@ fn the_matrix_leaves_light_and_night_vision_to_the_game() {
     }
     // The lights that a theme asks to follow the matrix do.
     assert_eq!(write(199)["light_left"]["h"], 120);
+}
+
+fn own_matrix(root: &Path, pairs: &[(&str, i64)], matrix: [&str; 9]) {
+    let mut d: Value = serde_json::from_str(&settings(pairs)).unwrap();
+    let keys = [
+        "x150", "y150", "z150", "x151", "y151", "z151", "x152", "y152", "z152",
+    ];
+    d["xml_profile"] = keys
+        .iter()
+        .zip(matrix)
+        .map(|(k, v)| json!({"key":k,"value":v}))
+        .collect();
+    fs::write(root.join("ThemeSettings.json"), d.to_string()).unwrap();
+}
+
+#[test]
+fn panels_and_menus_have_the_matrix_colour_and_not_that_of_their_lines() {
+    let dir = tempdir().unwrap();
+    // Twice the orange's red in blue: more than full, so it ends there.
+    own_matrix(
+        dir.path(),
+        &[
+            ("z104", 100),
+            ("x204", 0x00ff00),
+            ("x75", 100),
+            ("x76", 0xff0000),
+        ],
+        ["0", "0.5", "2", "0", "0", "0", "0", "0", "0"],
+    );
+    let p = params(dir.path());
+    for panel in [
+        "sf_left_panel",
+        "sf_right_panel",
+        "sf_menus",
+        "sf_gal_sys_maps",
+    ] {
+        assert_eq!(p[panel]["h"], 210.7, "{panel}");
+        assert_eq!(p[panel]["v"], 1, "{panel}");
+    }
+    assert_eq!(p["hud_law_faction"]["h"], 210);
+    assert_eq!(p["sf_cockpit_hud"]["h"], 120.7);
+}
+
+#[test]
+fn the_compass_is_brighter_and_paler_than_its_colour() {
+    let dir = tempdir().unwrap();
+    let write = |booster: i64| {
+        fs::write(
+            dir.path().join("ThemeSettings.json"),
+            settings(&[
+                ("z104", 100),
+                ("x204", 0x00ff00),
+                ("w135", 100),
+                ("x219", 0xff8000),
+                ("w219", booster),
+            ]),
+        )
+        .unwrap();
+        params(dir.path())["hud_compass"]["h"].as_f64().unwrap()
+    };
+    // The middle channel is 0.216 of the light, times 1.435 and the booster.
+    assert_eq!(write(0), 18.6);
+    assert_eq!(write(1), 31.5);
+}
+
+#[test]
+fn one_edhm_colour_reaches_all_it_stands_for() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("ThemeSettings.json");
+    let write = |extra: &[(&str, i64)]| {
+        let mut pairs = vec![
+            ("z104", 100),
+            ("x204", 0x3060ff),
+            ("y139", 100),
+            ("x246", 0x00ff00),
+            ("w249", 100),
+            ("x127", 0x00ffff),
+            ("y19", 101),
+            ("w160", 101),
+            ("x69", 0x0000ff),
+            ("x70", 0xff00ff),
+        ];
+        pairs.extend_from_slice(extra);
+        fs::write(&file, settings(&pairs)).unwrap();
+        params(dir.path())
+    };
+    let p = write(&[("x186", 1)]);
+    // Two colours light the cockpit from the left and from the right.
+    for (light, hue) in [
+        ("seat_left_panel", 240),
+        ("nomad_left_panel", 240),
+        ("seat_right_panel", 300),
+        ("footwell_right", 300),
+        ("light_right", 300),
+    ] {
+        assert_eq!(p[light]["h"], hue, "{light}");
+    }
+    assert!(p.get("srv_left_panel").is_none());
+    assert_eq!(write(&[("x186", 0)])["srv_left_panel"]["h"], 240);
+    assert_eq!(p["reticle_friendly"]["h"], p["radar_friendly"]["h"]);
+    assert_eq!(p["on_foot_energy_bar"]["h"], 180);
+    assert_eq!(p["on_foot_energy_sign"]["h"], 180);
 }

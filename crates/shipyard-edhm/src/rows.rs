@@ -1,34 +1,10 @@
 use crate::{
     FoundFiles,
-    colour::{CYAN, Colour as C, ORANGE},
+    colour::{CYAN, Colour as C, ORANGE, PANEL, Surface},
     output::Rows,
     palette::Palette,
 };
 
-// A scan's waves and what they find. A find is nothing bad, so none of these is alarm red, though the theme's own warm colour may be.
-const FINDS: [&str; 21] = [
-    "pwa_pulse_wave",
-    "analyser_wave",
-    "hand_sampler_wave",
-    "nomad_wave",
-    "mining_wave",
-    "pwa_colour",
-    "analyser_finds",
-    "pwa_core_motherlode",
-    "pwa_module_highlight",
-    "pwa_ring_hotspot",
-    "dss_ring_scan",
-    "dss_planet_grid",
-    "dss_probe_impact",
-    "dss_heatmap_direct",
-    "dss_heatmap_edge",
-    "fss_signal_glow",
-    "region_marks",
-    "mining_deposits",
-    "hud_wave_scanner",
-    "wave_scanner_upper",
-    "wave_scanner_lower",
-];
 const AMBER: f64 = 42.;
 // Two that lie side by side and must be told apart. The first gives way.
 const BESIDE: [(&str, &str); 5] = [
@@ -40,12 +16,7 @@ const BESIDE: [(&str, &str); 5] = [
 ];
 
 impl Rows {
-    pub(super) fn clear_finds(&mut self) {
-        for key in FINDS {
-            if let Some(c) = self.colours.get_mut(key).filter(|c| c.alarm()) {
-                *c = C(AMBER, c.1, c.2.max(0.6));
-            }
-        }
+    pub(super) fn tell_apart(&mut self) {
         for (key, other) in BESIDE {
             let other = self.colours[other];
             if self.colours[key].apart(other) >= 18. {
@@ -60,7 +31,7 @@ impl Rows {
             .map(|k| self.colours[k]);
             let spare = theme
                 .into_iter()
-                .filter(|x| x.1 >= 0.18 && x.lab()[0] >= 50. && !x.red())
+                .filter(|x| x.1 >= 0.18 && x.lab()[0] >= 50.)
                 .chain([C(AMBER, 0.85, 1.), C(195., 0.7, 1.)])
                 .find(|x| x.apart(other) >= 25.);
             if let Some(c) = spare {
@@ -70,8 +41,15 @@ impl Rows {
     }
 
     pub(super) fn put(&mut self, keys: &[&str], colour: Option<C>, least: f64, follows: Option<C>) {
-        if let Some(c) = colour.map(|x| x.lit(least)) {
+        if let Some(c) = colour {
             for &key in keys {
+                let surface = Surface::of(key);
+                let pick = surface.pick(c);
+                let c = if pick.2 < least {
+                    surface.seen(C(pick.0, pick.1, least))
+                } else {
+                    c
+                };
                 if !self.colours.contains_key(key) && follows.is_some_and(|base| c.apart(base) < 6.)
                 {
                     continue;
@@ -80,29 +58,15 @@ impl Rows {
             }
         }
     }
-
-    pub(super) fn calm_target(&mut self) {
-        let text = ["hud_target_info", "sf_cockpit_hud_fonts", "sf_cockpit_hud"]
-            .iter()
-            .find_map(|&k| self.colours.get(k));
-        if text.is_some_and(|x| x.alarm())
-            && let Some(&bar) = self.colours.get("hud_hull_bar")
-        {
-            self.colours
-                .entry("hud_tgt_hull_number".into())
-                .or_insert(bar);
-        }
-    }
 }
 
 impl FoundFiles {
     pub(super) fn rows(&self, t: &Palette) -> Rows {
         let c = |key, mode| self.colour(key, mode, ORANGE);
         let blue = |key, mode| self.colour(key, mode, CYAN);
-        let dim = |x: Option<C>, key| x.map(|x| x.dim(self.strength(key), 0.35));
+        let dim = |x: Option<C>, key| x.map(|x| x.dim(self.light(key), 0.35));
         let mut out = Rows::paint(t);
         let main = t["Main"];
-        let side = c("x76", "x75").unwrap_or(main);
         let panels = [
             "sf_cockpit_hud",
             "sf_info_panel",
@@ -113,21 +77,14 @@ impl FoundFiles {
             "sf_menus",
             "sf_other_ui",
         ];
-        out.put(&panels[3..], Some(side), 0.45, None);
-        out.put(&["sf_gal_sys_maps"], Some(side), 0.45, None);
         out.put(&["sf_info_panel"], c("x208", "w206"), 0.45, None);
         out.put(&["sf_comms_panel"], c("x232", "x137"), 0.45, None);
         out.put(&["sf_fss_dss"], blue("x200", "z118"), 0.45, None);
-        out.put(
-            &["sf_on_foot_hud"],
-            blue("x31", "x30").or(Some(main)),
-            0.45,
-            None,
-        );
+        out.put(&["sf_on_foot_hud"], blue("x31", "x30"), 0.45, None);
         for (i, panel) in panels.into_iter().enumerate() {
             let base = Some(out.colours[panel]);
             out.put(&[&format!("{panel}_fonts")], c("x77", "w75"), 0.55, base);
-            if i >= 3 {
+            if (3..6).contains(&i) {
                 out.put(&[&format!("{panel}_icons")], c("x53", "z75"), 0.45, base);
             }
         }
@@ -201,31 +158,25 @@ impl FoundFiles {
         out.put(&["own_ship_holo_edge"], own, 0.3, None);
         out.put(
             &["own_ship_holo_core"],
-            own.map(|C(h, s, v)| C(h, s, 0.45 * v)),
+            own.map(|x| x.dim(0.45, 0.)),
             0.,
             None,
         );
-        // Red is a hostile's hologram.
         out.put(
             &["target_holo_neutral"],
-            c("x72", "y101").filter(|x| !x.alarm()),
+            c("x72", "y101"),
             0.45,
             Some(t["Neutral"]),
         );
-        self.shields(&mut out, t);
+        self.shields(&mut out);
 
-        let pad = c("x255", "x139").filter(|x| !x.alarm());
+        let pad = c("x255", "x139");
         out.put(&["holo_grid_x", "holo_grid_y"], dim(pad, "w254"), 0.4, None);
-        out.put(
-            &["holo_silhouette"],
-            c("x249", "y101").filter(|x| !x.red()),
-            0.5,
-            None,
-        );
+        out.put(&["holo_silhouette"], c("x249", "y101"), 0.5, None);
         let ground = c("x253", "y101");
         out.put(
             &["landing_map_surface"],
-            ground.map(|C(h, s, v)| C(h, s, v.min(0.7))),
+            ground.map(|x| x.at_most(0.7)),
             0.4,
             None,
         );
@@ -252,71 +203,53 @@ impl FoundFiles {
             Some(out.colours["sf_fss_dss"]),
         );
         // The SRV: its wave scanner's sweep and what that finds, and its turret's display. EDHM knows one kind of find, edup-next two.
-        // A strip in alarm red follows the interface, like the display it stands in.
-        out.put(
-            &["hud_wave_scanner"],
-            c("x211", "w210").filter(|x| !x.alarm()),
-            0.45,
-            Some(main),
-        );
+        out.put(&["hud_wave_scanner"], c("x211", "w210"), 0.45, Some(main));
         out.put(&["wave_scanner_upper"], c("x210", "w210"), 0.8, None);
         out.put(&["sf_srv_hud"], c("x147", "w73"), 0.45, Some(main));
-        if let Some(night) = blue("x43", "y93")
-            && (self.game_colours || self.mode("y93") == 100)
-        {
-            let by = self.strength("w43");
+        if let Some(night) = blue("x43", "y93") {
+            let by = self.light("w43");
             out.put(
                 &["nv_ship_edge", "nv_srv_edge"],
-                Some(night.lit(0.8).dim(by, 0.45)),
+                Some(night.lit(0.87).dim(by, 0.6)),
                 0.,
                 None,
             );
             out.put(
                 &["nv_ship_fill", "nv_srv_fill"],
-                Some(C(night.0, night.1, 0.45).dim(by, 0.25)),
+                Some(night.with_light(0.45).dim(by, 0.4)),
                 0.,
                 None,
             );
         }
-        if self.game_colours || self.mode("w249") == 100 {
-            out.put(
+        for (key, slider, rows) in [
+            (
+                "x126",
+                "w126",
                 &[
                     "on_foot_oxygen_bar",
                     "on_foot_oxygen_number",
                     "on_foot_oxygen_sign",
-                ],
-                dim(blue("x126", "w249"), "w126").filter(|x| !x.alarm()),
-                0.5,
-                None,
-            );
+                ][..],
+            ),
+            (
+                "x127",
+                "w127",
+                &["on_foot_energy_bar", "on_foot_energy_sign"][..],
+            ),
+        ] {
+            out.put(rows, dim(blue(key, "w249"), slider), 0.5, None);
         }
         out.put(&["on_foot_radar_rings"], Some(t["Rings"]), 0.3, None);
         if self.strength("w115") != 1. {
             out.put(
                 &["fss_orbit_lines"],
-                Some(t["Orbit"].lit(0.6).dim(self.strength("w115"), 0.15)),
+                Some(t["Orbit"].lit(0.6).dim(self.light("w115"), 0.15)),
                 0.,
                 None,
             );
         }
-        let light = |k, m| {
-            c(k, m)
-                .filter(|_| self.game_colours || matches!(self.mode(m), 100..=103))
-                .map(|x| x.lit(0.6))
-        };
-        let (cabin, trim) = (light("x69", "y19"), light("x70", "w160"));
-        out.put(
-            &["light_left", "light_right"],
-            dim(cabin.or(trim), "w69"),
-            0.3,
-            None,
-        );
-        out.put(
-            &["light_center", "light_overhead"],
-            dim(trim.or(cabin), "w69"),
-            0.3,
-            None,
-        );
+        self.lights(&mut out);
+        self.shared(&mut out, t);
         let bar = |key| c(key, "y136");
         let mode = self.mode("y136");
         let bands = match (
@@ -343,93 +276,192 @@ impl FoundFiles {
         out
     }
 
-    fn shields(&self, out: &mut Rows, t: &Palette) {
+    // EDHM has two colours for all the cabin's lights: one for what the game lights in orange, one for its white and pale lights.
+    fn lights(&self, out: &mut Rows) {
+        const ORANGE_ONES: [(&str, usize); 7] = [
+            ("left_hologram", 0),
+            ("radar", 1),
+            ("right_hologram", 2),
+            ("left_panel", 0),
+            ("right_panel", 2),
+            ("lower_panel", 1),
+            ("instruments", 1),
+        ];
+        const WHITE_ONES: [(&str, usize); 12] = [
+            ("seat_main_light", 1),
+            ("footwell_lighting", 1),
+            ("footwell_left", 0),
+            ("footwell_right", 2),
+            ("cabin_lighting", 1),
+            ("cabin_left", 0),
+            ("cabin_right", 2),
+            ("nomad_main_light", 1),
+            ("nomad_cabin", 1),
+            ("nomad_cabin_left", 0),
+            ("nomad_cabin_right", 2),
+            ("srv_cabin", 1),
+        ];
+        // Left, middle and right. In the two-colour mode the first colour lights the left side and the second the right.
+        // Older themes have both beside the single colour.
+        let old = self.values.contains_key("y68");
+        let two = if old { ["x70", "x71"] } else { ["x69", "x70"] };
+        let sides = |own: &str, mode: &str, game: [f64; 3]| {
+            let mode = if old && mode == "y19" { "y68" } else { mode };
+            let shown = |key| self.shown(key, mode, game);
+            if self.mode(mode) == 101 {
+                let (left, right) = (shown(two[0])?, shown(two[1])?);
+                Some([left, left.between(right), right])
+            } else {
+                Some([shown(own)?; 3])
+            }
+        };
+        let srv = self.values.get("x186") == Some(&0.);
+        if let Some(orange) = sides("x69", "y19", ORANGE) {
+            for seat in ["seat", "nomad", "srv"] {
+                for (light, side) in ORANGE_ONES.iter().filter(|_| srv || seat != "srv") {
+                    out.put(&[&format!("{seat}_{light}")], Some(orange[*side]), 0., None);
+                }
+            }
+        }
+        // A warm white, as most of them are.
+        if let Some(white) = sides("x70", "w160", [1., 0.95, 0.85]) {
+            for (light, side) in WHITE_ONES {
+                if srv || light != "srv_cabin" {
+                    let whole = match light {
+                        "footwell_left" | "footwell_right" => out.colours.get("footwell_lighting"),
+                        "cabin_left" | "cabin_right" => out.colours.get("cabin_lighting"),
+                        "nomad_cabin_left" | "nomad_cabin_right" => out.colours.get("nomad_cabin"),
+                        _ => None,
+                    };
+                    let whole = whole.copied();
+                    out.put(&[light], Some(white[side]), 0., whole);
+                }
+            }
+        }
+        // The consoles show their lights as a glow on the panels, so they stay visible.
+        let bright = if old && self.mode("y68") == 101 {
+            "w71"
+        } else {
+            "w69"
+        };
+        let glow = |x: Option<C>| x.map(|x| x.dim(self.strength(bright), 0.5));
+        let orange = sides("x69", "y19", ORANGE).or(sides("x70", "w160", ORANGE));
+        let white = sides("x70", "w160", ORANGE).or(sides("x69", "y19", ORANGE));
+        out.put(&["light_left"], glow(orange.map(|x| x[0])), 0.3, None);
+        out.put(&["light_right"], glow(orange.map(|x| x[2])), 0.3, None);
+        out.put(
+            &["light_center", "light_overhead"],
+            glow(white.map(|x| x[1])),
+            0.3,
+            None,
+        );
+    }
+
+    // What EDHM colours together with something else, and edup-next on its own.
+    fn shared(&self, out: &mut Rows, t: &Palette) {
+        let c = |key, mode| self.colour(key, mode, ORANGE);
+        // The marks around a target are in its colour on the radar.
+        for (row, tone) in [
+            ("reticle_hostile", "Hostile"),
+            ("reticle_friendly", "Friendly"),
+            ("reticle_neutral", "Neutral"),
+            ("reticle_wing", "Wing"),
+        ] {
+            out.put(&[row], Some(t[tone]), 0.5, None);
+        }
+        out.put(
+            &["hud_speed_turn_marks"],
+            c("x222", "x136").map(|x| x.dim(self.light("w222"), 0.35)),
+            0.4,
+            None,
+        );
+        out.put(
+            &["hud_own_stand_rings", "hud_tgt_stand_rings"],
+            c("x226", "z133")
+                .map(|x| x.dim(self.light("w226"), 0.35))
+                .or(c("x205", "x134")),
+            0.3,
+            None,
+        );
+        // The rest of the turret's display has the interface's colour by itself, its wedge only when it is told.
+        if !out.colours.contains_key("hud_turret_direction") {
+            let display = out.colours.get("sf_srv_hud").copied().unwrap_or(t["Main"]);
+            out.put(&["hud_turret_direction"], Some(display), 0.45, None);
+        }
+        // The mist on the panels is their background. It has seven tenths of the panel's own strength in the game.
+        let mist = match self.mode("x89") {
+            101 => Some(C(0., 0., 0.2)),
+            _ => self.shown("x90", "x89", ORANGE),
+        };
+        out.put(
+            &["panel_cloud_a", "panel_cloud_b"],
+            mist.map(|x| x.dim(0.7f64.powf(PANEL), 0.)),
+            0.05,
+            None,
+        );
+        // Signs that have the interface's orange in the game.
+        out.put(
+            &[
+                "hud_law_faction",
+                "hud_law_power",
+                "hud_law_federation",
+                "hud_law_cargo",
+                "hud_law_passenger",
+            ],
+            Some(t["Body"]),
+            0.45,
+            None,
+        );
+        let scanner = out.colours["sf_fss_dss"];
+        out.put(&["fss_markers", "fss_wave"], Some(scanner), 0.45, None);
+        let mission = match self.mode("z111") {
+            100 => c("x91", "z111"),
+            199 => Some(t["Body"]),
+            _ => None,
+        };
+        out.put(&["fss_mission"], mission, 0.5, None);
+        out.put(
+            &["exclusion_zones"],
+            c("x44", "y75").map(|x| x.dim(self.light("w44"), 0.4)),
+            0.4,
+            None,
+        );
+    }
+
+    fn shields(&self, out: &mut Rows) {
         let ring = |k| self.colour(k, "z105", ORANGE);
         let rings = if self.mode("z105") == 100 {
             ["x203", "x202", "x201"].map(ring)
         } else {
             [ring("x228"); 3]
         };
-        if let [Some(a), Some(b), Some(c)] = rings
-            && !a.red()
-        {
-            for (prefix, mid, by) in [
-                ("hud_own_shield", "mid", "w228"),
-                ("hud_tgt_shield", "mid", "x121"),
-                ("on_foot_shield_ring", "middle", "w228"),
-            ] {
-                for (part, col) in [("outer", a), (mid, b), ("inner", c)] {
-                    out.put(
-                        &[&format!("{prefix}_{part}")],
-                        Some(col.dim(self.strength(by), 0.35)),
-                        0.45,
-                        None,
-                    );
-                }
-            }
-            out.put(&["shield_full"], Some(a), 0.6, None);
-        }
-        let foot = ["x34", "x33", "x32"].map(|k| self.colour(k, "y30", CYAN));
-        if self.mode("y30") == 100
-            && let [Some(a), Some(b), Some(c)] = foot
-            && !a.red()
-        {
-            for (part, col) in [("outer", a), ("middle", b), ("inner", c)] {
-                out.put(
-                    &[&format!("on_foot_shield_ring_{part}")],
-                    Some(col),
-                    0.45,
-                    None,
-                );
+        let [outer, middle, inner] = rings;
+        for (prefix, mid, by) in [
+            ("hud_own_shield", "mid", "w228"),
+            ("hud_tgt_shield", "mid", "x121"),
+            ("on_foot_shield_ring", "middle", "w228"),
+        ] {
+            for (part, col) in [("outer", outer), (mid, middle), ("inner", inner)] {
+                let col = col.map(|x| x.dim(self.light(by), 0.35));
+                out.put(&[&format!("{prefix}_{part}")], col, 0.45, None);
             }
         }
-        out.put(
-            &["shield_dead"],
-            ring("x159").filter(|x| x.bad()),
-            0.5,
-            None,
-        );
+        out.put(&["shield_full"], outer, 0.6, None);
+        if self.mode("y30") == 100 {
+            for (part, key) in [("outer", "x34"), ("middle", "x33"), ("inner", "x32")] {
+                let col = self.colour(key, "y30", CYAN);
+                out.put(&[&format!("on_foot_shield_ring_{part}")], col, 0.45, None);
+            }
+        }
+        out.put(&["shield_dead"], ring("x159"), 0.5, None);
         for ship in ["own", "tgt"] {
             let base = out.colours[&format!("hud_{ship}_shield_outer")];
             out.put(
                 &[&format!("hud_{ship}_shield_percent")],
-                ring("x88").filter(|x| !x.red()),
+                ring("x88"),
                 0.55,
                 Some(base),
             );
-        }
-        let calm = [t["Main"], t["Second"], t["Analysis"]]
-            .into_iter()
-            .find(|x| !x.alarm())
-            .unwrap_or(t["Friendly"]);
-        for key in [
-            "hud_own_shield_outer",
-            "hud_tgt_shield_outer",
-            "on_foot_shield_ring_outer",
-            "hud_own_shield_mid",
-            "hud_tgt_shield_mid",
-            "on_foot_shield_ring_middle",
-            "on_foot_shield_number",
-            "shield_full",
-            "hud_hull_bar",
-            "hud_fuel_gauge",
-            "hud_fuel_reserve",
-            "holo_silhouette",
-            "holo_grid_x",
-            "holo_grid_y",
-            "orbit_lines",
-            "on_foot_oxygen_bar",
-            "on_foot_oxygen_number",
-            "on_foot_oxygen_sign",
-        ] {
-            let base = if key.starts_with("on_foot") {
-                out.colours["sf_on_foot_hud"]
-            } else {
-                t["Main"]
-            };
-            if out.colours.get(key).copied().unwrap_or(base).alarm() {
-                out.colours.insert(key.into(), calm);
-            }
         }
     }
 
@@ -443,7 +475,7 @@ impl FoundFiles {
             put(
                 &["cabin_ambient", "cabin_accent"],
                 self.strength("w69"),
-                0.3,
+                0.1,
             );
         }
         if self.mode("x89") != 200 {
