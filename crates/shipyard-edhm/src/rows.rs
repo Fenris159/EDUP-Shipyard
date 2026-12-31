@@ -383,11 +383,6 @@ impl FoundFiles {
             0.3,
             None,
         );
-        // The rest of the turret's display has the interface's colour by itself, its wedge only when it is told.
-        if !out.colours.contains_key("hud_turret_direction") {
-            let display = out.colours.get("sf_srv_hud").copied().unwrap_or(t["Main"]);
-            out.put(&["hud_turret_direction"], Some(display), 0.45, None);
-        }
         // The mist on the panels is their background. It has seven tenths of the panel's own strength in the game.
         let mist = match self.mode("x89") {
             101 => Some(C(0., 0., 0.2)),
@@ -399,21 +394,8 @@ impl FoundFiles {
             0.05,
             None,
         );
-        // Signs that have the interface's orange in the game.
-        out.put(
-            &[
-                "hud_law_faction",
-                "hud_law_power",
-                "hud_law_federation",
-                "hud_law_cargo",
-                "hud_law_passenger",
-            ],
-            Some(t["Body"]),
-            0.45,
-            None,
-        );
         let scanner = out.colours["sf_fss_dss"];
-        out.put(&["fss_markers", "fss_wave"], Some(scanner), 0.45, None);
+        out.put(&["fss_wave"], Some(scanner), 0.45, None);
         let mission = match self.mode("z111") {
             100 => c("x91", "z111"),
             199 => Some(t["Body"]),

@@ -656,6 +656,7 @@ fn panels_and_menus_have_the_matrix_colour_and_not_that_of_their_lines() {
             ("x204", 0x00ff00),
             ("x75", 100),
             ("x76", 0xff0000),
+            ("w73", 200),
         ],
         ["0", "0.5", "2", "0", "0", "0", "0", "0", "0"],
     );
@@ -669,8 +670,46 @@ fn panels_and_menus_have_the_matrix_colour_and_not_that_of_their_lines() {
         assert_eq!(p[panel]["h"], 210.7, "{panel}");
         assert_eq!(p[panel]["v"], 1, "{panel}");
     }
-    assert_eq!(p["hud_law_faction"]["h"], 210);
     assert_eq!(p["sf_cockpit_hud"]["h"], 120.7);
+    // The game says with grey, orange and red how badly you are wanted, and with colours of its own what a marker is.
+    for sign in [
+        "hud_law_faction",
+        "hud_law_power",
+        "hud_law_federation",
+        "hud_law_cargo",
+        "hud_law_passenger",
+        "hud_law_notoriety",
+        "fss_markers",
+        "hud_turret_direction",
+    ] {
+        assert!(p.get(sign).is_none(), "{sign}");
+        // Nor does the list of EDHM's elements name one, except the turret's mark, which has an element of its own.
+        assert_eq!(
+            include_str!("../data/elements.json").contains(&format!("\"{sign}\"")),
+            sign == "hud_turret_direction",
+            "{sign}"
+        );
+    }
+}
+
+#[test]
+fn a_slider_left_where_the_template_has_it_changes_nothing() {
+    let dir = tempdir().unwrap();
+    let write = |slider: f64| {
+        let mut d: Value =
+            serde_json::from_str(&settings(&[("y75", 100), ("x44", 0x40a0ff)])).unwrap();
+        d["ui_groups"][0]["Elements"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"Key":"w44","Value":slider}));
+        fs::write(dir.path().join("ThemeSettings.json"), d.to_string()).unwrap();
+        params(dir.path())["exclusion_zones"].clone()
+    };
+    let light = |p: &Value| p["v"].as_f64().unwrap() * p["brightness"].as_f64().unwrap_or(1.);
+    let (rest, less) = (write(0.7), write(0.35));
+    assert_eq!(light(&rest), 1.);
+    assert_eq!(rest["h"], less["h"]);
+    assert!((light(&less) - 0.5).abs() < 0.01, "{less}");
 }
 
 #[test]
