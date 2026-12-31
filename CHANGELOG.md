@@ -2,6 +2,11 @@
 
 One section per version, the newest first. The release on GitHub and the app managers show it as it is here ([docs/releasing.md](docs/releasing.md)).
 
+## 1.3.1 (2026-12-31)
+
+- **Fixed in Theme Conversion: the signs for the law keep the game's colours.** Version 1.3 gave them one colour of the theme. The game shows with grey, orange and red how badly you are wanted, and that could no longer be seen. You need edup-next alpha.11 or newer for this; in alpha.10 the signs follow the colour of the cockpit panel. The numbered markers on the system scanner's strip have the game's colours again too, because each body and ring has its own. Convert your themes again to correct them.
+- **Theme Conversion:** the lines of exclusion zones were too dark in many themes, because EDHM's own basic setting was taken for a wish of the author. The turret's direction mark of the SRV keeps the game's colour where the theme says nothing about it.
+
 ## 1.3 (2026-12-31)
 
 Better theme conversion, and ready for the next edup-next. It works with 0.1.0-alpha.10 and alpha.11 as before.
