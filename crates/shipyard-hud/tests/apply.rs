@@ -149,6 +149,58 @@ fn each_ship_gets_its_own_cockpit_lights() {
 }
 
 #[test]
+fn an_older_edup_next_gets_only_the_settings_it_knows() {
+    let mut f = Folder::new();
+    f.preset(
+        "Violet",
+        json!({"version": 2, "theme": true, "params": {
+            "seat_radar": {"h": 260},
+            "light_center": {"h": 260, "flag": true, "colours_from": "seat_radar"},
+            "radar_hostile": {"h": 300},
+            "radar_player_wing": {"h": 90},
+        }}),
+    );
+    let program = f.state.with_extension("dll");
+    let install = |keys: &[&str]| fs::write(&program, format!("MZ\0{}\0", keys.join("\0\0")));
+    f.hud.read_by(program.clone());
+    // Other stores' copies of the game: one without edup-next, one with another program in its place.
+    f.hud.read_by(f.state.join("no.dll"));
+    let other = f.state.with_extension("other");
+    fs::write(&other, "MZ").unwrap();
+    f.hud.read_by(other);
+    let known = [
+        "sf_cockpit_hud",
+        "light_center",
+        "light_overhead",
+        "radar_hostile",
+    ];
+    install(&known).unwrap();
+    f.set(json!({"params": {"light_overhead": {"alpha": 0.5}}}));
+
+    f.apply("Violet", "Violet", "", true);
+    let v = f.current();
+    for look in [&v["params"], &v["combat"]["params"]] {
+        let rows: Vec<_> = look.as_object().unwrap().keys().collect();
+        assert_eq!(rows, ["radar_hostile", "light_center", "light_overhead"]);
+        assert_eq!(look["light_center"]["h"], 260);
+        assert!(look["light_center"].get("colours_from").is_none());
+        // Dimmed only: this edup-next has no other way to say it than with the light's usual colour.
+        assert_eq!(look["light_overhead"]["alpha"], 0.5);
+        assert!(look["light_overhead"].get("stock").is_none());
+    }
+    assert!(!f.apply("Violet", "Violet", "", true).changed);
+
+    // Now one that names no settings, so nothing is known against it: all of the theme.
+    fs::write(&program, "MZ").unwrap();
+    assert!(f.apply("Violet", "", "", true).kept_edits.is_empty());
+    let v = f.current();
+    assert_eq!(v["params"]["seat_radar"]["h"], 260);
+    assert_eq!(v["params"]["light_center"]["colours_from"], "seat_radar");
+    assert_eq!(v["params"]["light_overhead"]["stock"], true);
+    assert_eq!(v["params"]["light_overhead"]["alpha"], 0.5);
+}
+
+#[test]
 fn a_hand_edit_with_the_same_size_and_time_is_still_saved() {
     let mut f = Folder::new();
     f.apply("Ice Cyan", "", "", false);

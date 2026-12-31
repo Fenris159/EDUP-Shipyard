@@ -1,14 +1,16 @@
 use crate::files::*;
-use crate::look::hash;
+use crate::look::{hash, unknown_to};
 use crate::{Bin, Library, Look, Swatches, Theme};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, value::RawValue};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write;
-use std::fs;
+use std::fs::{self, File};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Primary {
@@ -86,7 +88,13 @@ impl Bank {
     fn unchanged(&self, other: &Self) -> bool {
         self.same_look(other) && self.recorded == other.recorded
     }
-    fn compose(theme: Theme, base: &Look, previous: Option<&Bank>, mode: bool) -> Self {
+    fn compose(
+        theme: Theme,
+        base: &Look,
+        previous: Option<&Bank>,
+        mode: bool,
+        unknown: &[usize],
+    ) -> Self {
         let mut look = if theme.sparse {
             let mut look = base.clone();
             look.apply_theme(&theme.look);
@@ -100,6 +108,7 @@ impl Bank {
         if mode {
             look.clear_analysis();
         }
+        look.leave_out(unknown);
         Self::new(Some(theme.name), look)
     }
 }
@@ -352,11 +361,41 @@ fn edit_name(label: Option<&str>) -> String {
     }
 }
 
+/// An edup-next that reads the settings.
+struct Program {
+    path: PathBuf,
+    // The start of the file tells one build from another, which its date does not: that is the same for all releases. Date and size tell
+    // a file that was still being written.
+    seen: Option<(Vec<u8>, u64, SystemTime)>,
+    unknown: Option<Vec<usize>>,
+}
+
+impl Program {
+    fn unknown(&mut self) -> Option<&Vec<usize>> {
+        let mut look = || -> io::Result<()> {
+            let mut file = File::open(&self.path)?;
+            let data = file.metadata()?;
+            let mut bytes = vec![];
+            file.by_ref().take(1024).read_to_end(&mut bytes)?;
+            let seen = Some((bytes.clone(), data.len(), data.modified()?));
+            if seen != self.seen {
+                file.read_to_end(&mut bytes)?;
+                self.unknown = unknown_to(&bytes);
+                self.seen = seen;
+            }
+            Ok(())
+        };
+        look().ok()?;
+        self.unknown.as_ref()
+    }
+}
+
 pub struct Hud {
     settings: PathBuf,
     state: PathBuf,
     bin: Bin,
     recent: RefCell<Vec<Arc<Config>>>,
+    programs: Vec<Program>,
 }
 
 impl Hud {
@@ -367,7 +406,28 @@ impl Hud {
             state: state_folder.join(format!("hud-{key}.json")),
             bin: Bin::new(&state_folder.join("bin")),
             recent: RefCell::default(),
+            programs: vec![],
         }
+    }
+
+    /// Adds an edup-next that reads these settings. A theme is put on with what the newest of them knows, or with everything if
+    /// that cannot be found out.
+    pub fn read_by(&mut self, program: PathBuf) {
+        self.programs.push(Program {
+            path: program,
+            seen: None,
+            unknown: None,
+        });
+    }
+
+    // Asked at each change of themes, since the player can update edup-next meanwhile.
+    fn unknown(&mut self) -> Vec<usize> {
+        let programs = self.programs.iter_mut();
+        programs
+            .filter_map(Program::unknown)
+            .min_by_key(|rows| rows.len())
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub fn loaded(&self) -> Loaded {
@@ -400,9 +460,11 @@ impl Hud {
         library: &Library,
         game_running: bool,
     ) -> Result<Applied, String> {
+        let unknown = self.unknown();
         for _ in 0..3 {
             let original = read(&self.settings)?;
-            if let Some(report) = self.attempt(original.as_deref(), slots, library, game_running)? {
+            let done = self.attempt(original.as_deref(), slots, library, game_running, &unknown)?;
+            if let Some(report) = done {
                 return Ok(report);
             }
         }
@@ -415,6 +477,7 @@ impl Hud {
         slots: &Slots,
         library: &Library,
         running: bool,
+        unknown: &[usize],
     ) -> Result<Option<Applied>, String> {
         let config = self.config(original)?;
         let mut report = Applied::default();
@@ -439,7 +502,8 @@ impl Hud {
         if let Some(t) = primary {
             let base = notes.base(old)?;
             let whole = !t.sparse;
-            let bank = Bank::compose(t, base.as_ref().unwrap_or(&old.look), Some(old), false);
+            let base_look = base.as_ref().unwrap_or(&old.look);
+            let bank = Bank::compose(t, base_look, Some(old), false, unknown);
             if whole {
                 if base.is_none() {
                     notes.player = Some(format!("{{{}}}", old.params));
@@ -473,7 +537,7 @@ impl Hud {
                 }
                 Mode::Same => None,
                 Mode::Theme(name) => match find(name) {
-                    Some(theme) => Some(Bank::compose(theme, &main.look, previous, true)),
+                    Some(theme) => Some(Bank::compose(theme, &main.look, previous, true, unknown)),
                     None => {
                         missing[i] = true;
                         None
@@ -638,7 +702,7 @@ mod tests {
         let newer = br#"{"params":{"sf_cockpit_hud":{"alpha":0.2}}}"#;
         fs::write(&hud.settings, newer).unwrap();
         assert!(
-            hud.attempt(Some(stale), &slots, &library, true)
+            hud.attempt(Some(stale), &slots, &library, true, &[])
                 .unwrap()
                 .is_none()
         );

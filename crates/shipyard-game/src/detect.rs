@@ -25,6 +25,17 @@ pub struct Install {
     pub has_dll: bool,
 }
 
+impl Install {
+    /// Where edup-next is, if it is there.
+    pub fn program(&self) -> Option<PathBuf> {
+        Some(program(self.game_folder.as_ref()?))
+    }
+}
+
+fn program(game: &Path) -> PathBuf {
+    game.join("XINPUT9_1_0.dll")
+}
+
 const JOURNAL: &str = "Saved Games/Frontier Developments/Elite Dangerous";
 const GAME: &str = "EliteDangerous64.exe";
 
@@ -185,9 +196,7 @@ fn add(
     {
         return;
     }
-    let has_dll = folder
-        .as_ref()
-        .is_some_and(|d| d.join("XINPUT9_1_0.dll").is_file());
+    let has_dll = folder.as_ref().is_some_and(|d| program(d).is_file());
     out.push(Install {
         store,
         game_folder: folder,

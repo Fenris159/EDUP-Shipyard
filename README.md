@@ -37,8 +37,8 @@ carried over, what was adjusted and what has no counterpart.
 
 ## Install
 
-You need [edup-next](https://github.com/characterecho-sean/edup-next) 0.1.0-alpha.10 or newer in the game. Themes can also have colours for
-single parts of the HUD, which alpha.10 does not know yet: it leaves those out and shows the rest.
+You need [edup-next](https://github.com/characterecho-sean/edup-next) 0.1.0-alpha.10 or newer in the game. Newer versions can
+colour more. Shipyard puts on what the installed version knows; after an update of edup-next, your themes bring the rest.
 
 Downloads are on the [releases page](https://github.com/Fenris159/EDUP-Shipyard/releases):
 

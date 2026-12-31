@@ -4,12 +4,19 @@ One section per version, the newest first. The release on GitHub and the app man
 
 ## Unreleased
 
-For an edup-next that is not released yet. 0.1.0-alpha.10 and alpha.11 leave the new settings out. **Update edup-next first if you have alpha.11 and dimmed a console light in the cockpit:** under a theme without a colour for that light, alpha.11 would put it back to full opacity and show the theme as edited.
+Better theme conversion, and ready for the next edup-next. It works with 0.1.0-alpha.10 and alpha.11 as before.
 
+- **Shipyard fits themes to your edup-next.** It looks up which settings the version in your game folder has, and leaves the others out of your HUD settings. Your themes keep them all: once you update edup-next, the next change of ship brings them too.
 - **Every ship has its own cockpit lights.** The next edup-next can colour the lights around your seat, at your feet and in the rest of the cockpit, in ships, SRVs and the Nomad. Shipyard now changes them with the theme. Version 1.2.1 does not know them: it leaves out the light colours of a theme, and lights that you coloured in the game stay that way in every ship.
 - **A light that you only dimmed stays dimmed.** If a theme has no colour for a light, the light is on the game's colour and keeps the brightness and opacity you gave it there. A light that you gave a colour of your own keeps only its opacity.
 - **"Same as" between lights:** a light that takes its colour from another one does so in themes too.
-- **Other new settings:** colours for the ships of other players on the radar, and for the crosshair and the signal wave of the system scanner.
+- **Theme Conversion: colours as EDHM shows them.** Many themes came out in other colours than in EDHM. Convert a theme again to get the better version.
+  - Side panels, menus, station screens and maps have the colour of the theme's colour matrix. Until now they had that of EDHM's thin panel lines and looked clearly different in more than half of the themes.
+  - Colours are as deep or as pale as in EDHM. It puts some into a panel's picture and others straight into the light, and the game shows these differently.
+  - The matrix inside a theme no longer changes what the theme leaves to the game. Only a graphics override file does.
+- **Theme Conversion: red and orange go through.** A converted theme keeps the colours its author chose, also where Shipyard used to change them because red and orange mean danger in the game: shields, hull, fuel, oxygen, contacts, scanner finds, orbit lines and more.
+- **Theme Conversion: fewer settings stay on "Stock".** One colour in EDHM often stands for several settings here. A converted theme now also sets the cockpit lights of ships and the Nomad, the marks around targets, the rings under the holograms, the mist on the panels, the battery bar and its sign, the marks of the best turning speed, the signs for the law, exclusion zones, and the markers, the wave and the mission sign of the system scanner. What stays on "Stock" is what EDHM does not colour, or what has a meaning by its colour.
+- **Other new settings:** colours for the ships of other players on the radar, and for the crosshair and the signal wave of the system scanner. "Enhanced Holos" is your own choice and stays as you set it under every theme.
 - **Fixed for alpha.11:** with your own setting of Rock overglow, a theme that colours limpets or missiles was shown as edited in the game's menu, though nobody had changed it.
 
 ## 1.2.1 (2026-12-30)

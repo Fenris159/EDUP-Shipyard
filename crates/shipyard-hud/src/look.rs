@@ -468,6 +468,20 @@ pub struct Look {
     extras: BTreeMap<usize, Fields>,
 }
 
+/// The rows that an edup-next does not know yet. Its program file has the names of those that it knows as plain text. None: this is
+/// no edup-next with a HUD Customizer.
+pub(crate) fn unknown_to(program: &[u8]) -> Option<Vec<usize>> {
+    let mut known = vec![false; ROWS.len()];
+    for text in program.split(|&b| b == 0) {
+        if (4..=48).contains(&text.len())
+            && let Some(&i) = str::from_utf8(text).ok().and_then(|key| IDS.get(key))
+        {
+            known[i] = true;
+        }
+    }
+    known[id("sf_cockpit_hud")].then(|| (0..ROWS.len()).filter(|&i| !known[i]).collect())
+}
+
 pub(crate) fn hash(text: &str) -> String {
     hash_bytes(text.as_bytes())
 }
@@ -733,6 +747,26 @@ impl Look {
             }
         }
         Ok(look)
+    }
+    /// For an edup-next that does not know these rows: because of them it would call the look edited, and it would drop them when it saves.
+    /// The lights that it does know cannot follow others there, and one that is only dimmed has a colour all the same.
+    pub(crate) fn leave_out(&mut self, unknown: &[usize]) {
+        for &i in unknown {
+            self.rows[i] = ROWS[i].stock();
+            self.extras.remove(&i);
+        }
+        for (m, row) in ROWS.iter().zip(&mut self.rows) {
+            if m.lights.iter().any(|light| unknown.contains(light)) {
+                row.link = None;
+                if row.is_game() {
+                    *row = Row {
+                        set: (row.alpha - m.a).abs() > 1e-3,
+                        alpha: row.alpha,
+                        ..m.stock()
+                    };
+                }
+            }
+        }
     }
     pub(crate) fn is_empty(&self) -> bool {
         self.unknown.is_empty() && self.extras.is_empty() && !self.rows.iter().any(|r| r.set)

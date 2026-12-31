@@ -283,18 +283,22 @@ fn group(installs: &[Install], state: &Path) -> Vec<Folder> {
     let mut folders: Vec<Folder> = Vec::new();
     let bin = Bin::new(&state.join("bin"));
     for install in installs {
-        if let Some(folder) = folders.iter_mut().find(|f| f.data == install.data_folder) {
-            if !folder.stores.contains(&install.store) {
-                folder.stores.push(install.store);
-            }
-        } else {
+        let at = folders.iter().position(|f| f.data == install.data_folder).unwrap_or_else(|| {
             folders.push(Folder {
                 data: install.data_folder.clone(),
-                stores: vec![install.store],
+                stores: vec![],
                 library: Library::new(&install.data_folder).with_bin(&bin),
                 hud: Hud::new(&install.data_folder, state),
                 running: false,
             });
+            folders.len() - 1
+        });
+        let folder = &mut folders[at];
+        if !folder.stores.contains(&install.store) {
+            folder.stores.push(install.store);
+        }
+        if let Some(program) = install.program() {
+            folder.hud.read_by(program);
         }
     }
     folders

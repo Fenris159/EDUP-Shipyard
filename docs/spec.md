@@ -37,6 +37,13 @@ player chose and numbers the player set stay. A preset **without** it is a whole
 file. Nothing of a colour stands beside it, only a part's opacity. `game` in the table names the rows that may have it; on any other the row is
 unset. A theme replaces it as it replaces a colour.
 
+**An older DLL** skips rows it does not know, leaves them out when it saves, and works out the hash without them: a look with such a row
+counts as edited there. So a theme is put on without them. The DLL has the keys of its rows as plain text between zero bytes. If not even
+`sf_cockpit_hud` is found, or there is no DLL, everything is written. One that lacks any of the lights a row could follow also knows neither
+links nor `"stock": true` on that row, so there a light that is only dimmed has its usual colour written out. If several stores' copies share
+the data folder, the newest DLL counts. The whole file is read only when its first 1024 bytes, its size or its date changed. The date alone
+says nothing: it is the same for all releases.
+
 **Lights in the cockpit** (`lights` in the table names the ones a light can follow):
 
 - `colours_from` takes only the colour of the other light. Brightness (0 to 3) and opacity (0 to 1) stay the row's own.
@@ -115,6 +122,7 @@ pub fn run_sync(plan: &SyncPlan, libs: &[&Library], bin: &Bin) -> SyncReport;
 pub struct Hud { /* one data folder: its settings file and Shipyard's own notes about it, kept in `state_folder` */ }
 impl Hud {
     pub fn new(data_folder: &Path, state_folder: &Path) -> Hud;
+    pub fn read_by(&mut self, program: PathBuf);   // an edup-next that reads this file: section 1, "An older DLL"
     pub fn loaded(&self) -> Loaded;   // what hud-custom.json holds: { primary: Name, combat: Option<Name>, analysis: Option<Name>, swatches }, Name { name: Option<String>, edited: bool }. A mode with the main look's name and params reads as none.
     pub fn apply(&mut self, slots: &Slots, library: &Library, game_running: bool) -> Result<Applied, String>;
 }
@@ -160,11 +168,20 @@ A theme with a `ThemeSettings.json` is converted as the themes of edup-next's th
   conversion code says how). With both, the INI files are what EDHM shows: where they differ, the INI wins and the report says so.
 - **The colour matrix**: from `xml_profile`, from `XML-Profile.ini`, or from a `GraphicsConfigurationOverride.xml` / `GraphicsConfiguration.xml`
   (`GUIColour` / `Default` / `MatrixRed|Green|Blue`, comma-separated, any culture's decimals, comments, a BOM). It is what every element in
-  mode 199 ("XML"), and every element EDHM leaves to the game while the matrix is not the identity, is seen with. Which one wins when
-  several are there and differ: the override file, as it is what the game reads.
+  mode 199 ("XML") is seen with, and everything on a panel or in a menu that has no colour of its own in EDHM: side panels, menus, station
+  screens, maps. What EDHM leaves to the game (mode 200) has it only when it comes from one of the two graphics files, as the game reads
+  those and not EDHM's. Which one wins when several are there and differ: the override file.
+- **What a colour looks like.** Rules and distances work on the colour as seen on screen (`colour.rs`). EDHM writes most colours as a linear number
+  into a panel's picture, which the game raises to the power of 1.6; others go into the finished light as they are (`palette.rs`, `in_light`). The matrix works
+  on that number or that light, and each channel ends at 1. edup-next's rows differ in the same way (`Surface`): a panel's number, a colour
+  of light, or the light itself. A row gets the pick that looks the same. For a whole panel, hue, saturation and brightness are solved so that
+  the panel's hue turn makes the wanted number of the game's orange.
+- **One EDHM colour, several rows.** A row that EDHM colours together with something else gets that colour (`rows.rs`, `lights` and `shared`). A row stays
+  on "Stock" when EDHM leaves it alone or when its colour has a meaning.
 - **Hostile input**: a zip with paths that leave the folder, bombs (64 MB unpacked and 4,000 entries at most; pictures are not unpacked),
   broken JSON, huge numbers, NaN. An error, never a panic.
-- The colour rules stay: red and orange mean bad, green and blue good, and a theme that says otherwise is corrected and reported.
+- **A theme's colours go through as they are.** That red and orange mean bad is a rule for themes made for edup-next, not for converted ones: red shields or
+  green enemies are what the author chose. Only rows that EDHM has no colour for, and that lie side by side, are kept apart (`tell_apart`).
 
 ### 3.3 `shipyard-game`
 
