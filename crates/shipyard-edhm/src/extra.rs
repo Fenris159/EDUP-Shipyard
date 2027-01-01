@@ -1,9 +1,8 @@
 use crate::{
     FoundFiles,
-    colour::{CYAN, Colour as C, ORANGE},
+    colour::{CYAN, Colour as C, ORANGE, PANEL},
     elements::Element,
     output::Rows,
-    palette::Palette,
 };
 
 impl Rows {
@@ -17,10 +16,15 @@ impl Rows {
 }
 
 impl FoundFiles {
-    pub(super) fn extra(&self, out: &mut Rows, t: &Palette, catalog: &[Element]) {
+    pub(super) fn extra(&self, out: &mut Rows, catalog: &[Element]) {
         let c = |k, m| self.colour(k, m, ORANGE);
         let blue = |k, m| self.colour(k, m, CYAN);
         let by = |k| self.light(k);
+        let cockpit = out
+            .colours
+            .get("sf_cockpit_hud")
+            .copied()
+            .unwrap_or_else(|| C::lit_by(ORANGE.map(|x| x.powf(PANEL))));
         let old_lights = self.values.contains_key("y68");
         for e in catalog.iter().filter(|e| e.applies(false, old_lights)) {
             if let Some(mode) = e.paint {
@@ -34,6 +38,7 @@ impl FoundFiles {
                 "sf_left_panel_icons",
                 "sf_right_panel_icons",
                 "sf_role_panel_icons",
+                "nav_landfall",
             ],
             by("w53"),
             0.45,
@@ -111,7 +116,7 @@ impl FoundFiles {
                 &["hud_power_frame"],
                 Some(x.dim(by("w227"), 0.35)),
                 0.45,
-                Some(t["Main"]),
+                Some(cockpit),
             );
         }
 
@@ -125,7 +130,7 @@ impl FoundFiles {
             ],
             pip,
             0.5,
-            None,
+            Some(cockpit),
         );
         if let (Some(full), Some(empty)) = (pip, out.colours.get("hud_pip_sys_empty")) {
             let scaled = empty.dim(by("z134"), 0.);
@@ -148,7 +153,7 @@ impl FoundFiles {
                 &["hud_cap_sys", "hud_cap_eng", "hud_cap_wep"],
                 top,
                 0.45,
-                None,
+                Some(cockpit),
             );
         } else if let Some((kind, colours)) = &mut out.bars {
             let scales = if *kind == "bands" {
@@ -195,22 +200,28 @@ impl FoundFiles {
                 None,
             );
         }
-        if self.mode("y101") == 100 {
-            for (tone, key, slider) in [
-                ("Friendly", "target_holo_friendly", "z73"),
-                ("Hostile", "target_holo_hostile", "x105"),
-                ("Wing", "target_holo_wing", "y105"),
+        if self.mode("y101") == 100 || self.uses_matrix("y101") {
+            for (radar_key, key, slider, stock) in [
+                (
+                    "radar_friendly",
+                    "target_holo_friendly",
+                    "z73",
+                    C(125., 0.9, 1.),
+                ),
+                (
+                    "radar_hostile",
+                    "target_holo_hostile",
+                    "x105",
+                    C(0., 0.95, 1.),
+                ),
+                ("radar_wing", "target_holo_wing", "y105", C(192., 0.95, 1.)),
             ] {
                 let scale = by(slider) * target;
                 if self.mode("y112") == 100 || scale != 1. {
                     let colour = if self.mode("y112") == 100 {
-                        t[tone]
+                        out.colours.get(radar_key).copied().unwrap_or(stock)
                     } else {
-                        match tone {
-                            "Friendly" => C(125., 0.9, 1.),
-                            "Hostile" => C(0., 0.95, 1.),
-                            _ => C(192., 0.95, 1.),
-                        }
+                        stock
                     };
                     out.put(&[key], Some(colour.dim(scale, 0.35)), 0.35, None);
                 }

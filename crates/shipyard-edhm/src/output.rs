@@ -1,13 +1,12 @@
-use crate::{
-    colour::{Colour as C, ORANGE, Surface},
-    palette::Palette,
-};
+use crate::colour::{Colour as C, ORANGE, Surface};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(crate) struct Rows {
     pub colours: BTreeMap<String, C>,
+    /// Optional brightness multiplier (> 1.0) for colour rows whose EDHM brightness slider exceeds v = 1.0.
+    pub bright: BTreeMap<String, f64>,
     pub bars: Option<(&'static str, [C; 3])>,
     pub numbers: BTreeMap<&'static str, f64>,
 }
@@ -21,9 +20,6 @@ struct Row<'a> {
     min: f64,
     max: f64,
 }
-
-#[derive(Deserialize)]
-struct Paint<'a>(&'a str, &'a str, f64, f64, f64, f64);
 
 fn short(x: f64) -> String {
     format!("{x:.3}")
@@ -76,28 +72,6 @@ fn turn(pick: C) -> (C, f64) {
 }
 
 impl Rows {
-    pub fn paint(tones: &Palette) -> Self {
-        let mut out = Rows::default();
-        let rules: Vec<Paint> = serde_json::from_str(include_str!("../data/paint.json")).unwrap();
-        for Paint(key, tone, val, sat, scale, hue) in rules {
-            let surface = Surface::of(key);
-            let C(h, s, v) = surface.pick(tones[tone]);
-            out.colours.insert(
-                key.into(),
-                surface.seen(C(
-                    if hue >= 0. { hue } else { h },
-                    if sat >= 0. {
-                        sat.min(1.4 * s)
-                    } else {
-                        s * scale
-                    },
-                    if val >= 0. { val } else { v },
-                )),
-            );
-        }
-        out
-    }
-
     fn body(&self, row: &Row) -> Option<String> {
         let key = row.key;
         if let Some((mode, [a, b, c])) = self.bars
@@ -127,6 +101,12 @@ impl Rows {
             return Some(body);
         }
         let mut body = hsv(c, "", false);
+        if let Some(&bright) = self.bright.get(key) {
+            let bright = bright.clamp(1., row.max);
+            if bright > 1.005 {
+                body.push_str(&format!(r#", "brightness": {}"#, short(bright)));
+            }
+        }
         if row.part {
             body.insert_str(0, r#""mode": "colorize", "#);
         }

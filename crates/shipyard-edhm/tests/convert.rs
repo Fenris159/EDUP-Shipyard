@@ -162,10 +162,12 @@ fn red_and_orange_go_through_and_neighbours_stay_apart() {
         ("pwa_core_motherlode", "pwa_colour"),
         ("wave_scanner_lower", "wave_scanner_upper"),
         ("mining_deposits", "radar_dome"),
-        ("pwa_ring_hotspot", "dss_ring_scan"),
     ] {
         assert_ne!(p[a], p[b], "{a} and {b}");
     }
+    // Unset ring/scan pairs keep their distinct stock colours instead of being overwritten.
+    assert!(p.get("pwa_ring_hotspot").is_none());
+    assert!(p.get("dss_ring_scan").is_none());
 }
 
 #[test]
@@ -771,4 +773,220 @@ fn one_edhm_colour_reaches_all_it_stands_for() {
     assert_eq!(p["reticle_friendly"]["h"], p["radar_friendly"]["h"]);
     assert_eq!(p["on_foot_energy_bar"]["h"], 180);
     assert_eq!(p["on_foot_energy_sign"]["h"], 180);
+}
+
+#[test]
+fn stock_modes_and_unprotected_children_follow_their_panel_instead_of_leaking_tones() {
+    let dir = tempdir().unwrap();
+    // Identity XML (orange panels), blue side-panel lines, Elite-default cockpit lines and holograms.
+    own_matrix(
+        dir.path(),
+        &[
+            ("z104", 200),
+            ("x204", 0x0080ff),
+            ("x75", 100),
+            ("x76", 0x0080ff),
+            ("y101", 200),
+            ("x248", 0x0080ff),
+            ("y106", 200),
+            ("x237", 0x0080ff),
+            ("w206", 200),
+            ("x137", 200),
+            ("x30", 200),
+            ("z118", 200),
+            ("z105", 200),
+            ("z119", 200),
+        ],
+        ["1", "0", "0", "0", "1", "0", "0", "0", "1"],
+    );
+    let p = params(dir.path());
+    // None of the stock/panel-inherited rows should pick up blue x76 or synthetic Second/Analysis/Status tones.
+    for key in [
+        "sf_cockpit_hud",
+        "sf_left_panel",
+        "sf_right_panel",
+        "sf_menus",
+        "sf_menus_secondary",
+        "sf_info_panel",
+        "sf_comms_panel",
+        "sf_on_foot_hud",
+        "sf_fss_dss",
+        "own_ship_holo_edge",
+        "own_ship_holo_core",
+        "landing_map_surface",
+        "terrain_boundary_holo",
+        "radar_dome",
+        "radar_spheres",
+        "radar_sensor_cone",
+        "hud_compass",
+        "hud_pip_eng_filled",
+        "hud_pip_wep_filled",
+        "hud_fuel_reserve",
+        "hud_own_shield_outer",
+        "nav_landfall",
+        "rank_trade",
+        "rank_explorer",
+        "rank_exobiologist",
+    ] {
+        assert!(p.get(key).is_none(), "{key} leaked: {}", p[key]);
+    }
+    // Even when cockpit lines ARE blue (z104=100), y101=200 still leaves the ship hologram & loading ship Stock orange,
+    // and unprotected cockpit gauges stay omitted so edup-next inherits sf_cockpit_hud cleanly.
+    own_matrix(
+        dir.path(),
+        &[
+            ("z104", 100),
+            ("x204", 0x0080ff),
+            ("y101", 200),
+            ("x248", 0x0080ff),
+            ("z75", 100),
+            ("x178", 0x40e0ff),
+            ("w140", 100),
+            ("x54", 0x40ffcc),
+            ("y141", 100),
+            ("x56", 0xffa020),
+        ],
+        ["1", "0", "0", "0", "1", "0", "0", "0", "1"],
+    );
+    let p = params(dir.path());
+    assert_eq!(p["sf_cockpit_hud"]["h"], 228.8);
+    assert!(p.get("own_ship_holo_edge").is_none());
+    assert!(p.get("own_ship_holo_core").is_none());
+    assert!(p.get("hud_compass").is_none());
+    assert!(p.get("hud_pip_eng_filled").is_none());
+    assert!(p.get("sf_menus_secondary").is_none());
+    assert_eq!(p["nav_landfall"]["h"], 196.1);
+    assert_eq!(p["hud_analysis_arc_left"]["h"], 154.9);
+    assert_eq!(p["hud_sight_arc"]["h"], 20.5);
+}
+
+#[test]
+fn landing_map_and_radar_keep_linear_luminance_alpha_strength_and_matching_cone() {
+    let dir = tempdir().unwrap();
+    // EDHM default landing terrain (linear ~0.20) with w253 = 0.5 -> strength 0.25,
+    // plus bright radar disc (w237 = 1.6 -> 2x over template 0.8) and dark radar rim.
+    fs::write(
+        dir.path().join("Startup-Profile.ini"),
+        "y101=100\ny106=100\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("Advanced.ini"),
+        "\
+x253=0.2016
+y253=0.0742
+z253=0.0497
+w253=0.5
+x237=0.6
+y237=0.2
+z237=0.8
+w237=1.6
+x236=0.06
+y236=0.02
+z236=0.08
+w236=0.8
+",
+    )
+    .unwrap();
+    let p = params(dir.path());
+    // Landing surface must NOT be boosted to 0.40 or 0.70 linear light; keep EDHM's ~0.20 and map w253^2 to strength.
+    let surface_v = p["landing_map_surface"]["v"].as_f64().unwrap();
+    assert!((surface_v - 0.202).abs() < 0.01, "surface_v={surface_v}");
+    let edge_v = p["terrain_boundary_holo"]["v"].as_f64().unwrap();
+    assert!((edge_v - 0.202).abs() < 0.01, "edge_v={edge_v}");
+    assert_eq!(p["landing_map_surface_strength"]["scalar"], 0.25);
+    assert_eq!(p["landing_map_edge_strength"]["scalar"], 0.25);
+
+    // Radar disc scales above v=1.0 into brightness; sensor cone matches radar disc (not an unrelated accent).
+    assert_eq!(p["radar_dome"]["v"], 1);
+    assert!((p["radar_dome"]["brightness"].as_f64().unwrap() - 1.6).abs() < 0.02);
+    assert_eq!(p["radar_sensor_cone"], p["radar_dome"]);
+
+    // Dark radar rim (linear 0.08) is preserved instead of discarded or boosted to 0.45.
+    let rim_v = p["radar_spheres"]["v"].as_f64().unwrap();
+    assert!((rim_v - 0.08).abs() < 0.01, "rim_v={rim_v}");
+
+    // Same alpha check via ThemeSettings.json packed ARGB (alpha byte 128 -> ~0.502 -> strength ~0.25).
+    let dir2 = tempdir().unwrap();
+    let packed = (128_i64 << 24) | 0x302050;
+    fs::write(
+        dir2.path().join("ThemeSettings.json"),
+        settings(&[("y101", 100), ("x253", packed)]),
+    )
+    .unwrap();
+    let p2 = params(dir2.path());
+    let dark_v = p2["landing_map_surface"]["v"].as_f64().unwrap();
+    assert!(
+        dark_v < 0.12,
+        "dark landing terrain was over-brightened: {dark_v}"
+    );
+    assert_eq!(p2["landing_map_surface_strength"]["scalar"], 0.25);
+}
+
+#[test]
+fn shaded_hull_mode_and_xml_target_holos_with_radar_sync_are_carried() {
+    let dir = tempdir().unwrap();
+    own_matrix(
+        dir.path(),
+        &[
+            ("y134", 101),
+            ("x212", 0x40e080),
+            ("y101", 199),
+            ("y112", 100),
+            ("y139", 100),
+            ("x246", 0x00a0ff),
+        ],
+        ["0", "1", "0", "0", "0", "1", "1", "0", "0"],
+    );
+    let found = open(dir.path()).unwrap().remove(0);
+    let cv = convert(&found).unwrap();
+    assert!(
+        !cv.report.left.iter().any(|l| l.what == "Hull gauge"),
+        "y134=101 should be carried, not inactive"
+    );
+    let theme: Value = serde_json::from_str(&cv.json).unwrap();
+    assert_eq!(theme["params"]["hud_hull_bar"]["h"], 140.2);
+    assert_eq!(
+        theme["params"]["target_holo_friendly"]["h"],
+        theme["params"]["radar_friendly"]["h"]
+    );
+}
+
+#[test]
+fn throttle_bar_never_inverts_wanted_speed_and_transforms_turn_marks_from_cyan() {
+    // 1. Custom blue throttle (x221) with orange optimal-turning marks (x222):
+    // hud_speed_wanted must stay omitted so outside the sweet spot it inherits hud_throttle_gauge, not an inverted Status colour.
+    let dir = tempdir().unwrap();
+    own_matrix(
+        dir.path(),
+        &[("x136", 100), ("x221", 0x2080ff), ("x222", 0xff8020)],
+        ["1", "0", "0", "0", "1", "0", "0", "0", "1"],
+    );
+    let p = params(dir.path());
+    assert!(p["hud_throttle_gauge"]["h"].as_f64().unwrap() > 180.0);
+    assert!(p["hud_speed_turn_marks"]["h"].as_f64().unwrap() < 45.0);
+    assert!(
+        p.get("hud_speed_wanted").is_none(),
+        "hud_speed_wanted must inherit hud_throttle_gauge, not be pre-painted"
+    );
+
+    // 2. XML matrix mode (x136 = 199) with R<->B swap: stock orange throttle turns blue, stock cyan turn marks turn yellow-orange (not blue).
+    let dir2 = tempdir().unwrap();
+    own_matrix(
+        dir2.path(),
+        &[("x136", 199)],
+        ["0", "0", "1", "0", "1", "0", "1", "0", "0"],
+    );
+    let p2 = params(dir2.path());
+    let bar_h = p2["hud_throttle_gauge"]["h"].as_f64().unwrap();
+    let turn_h = p2["hud_speed_turn_marks"]["h"].as_f64().unwrap();
+    assert!(
+        (190.0..250.0).contains(&bar_h),
+        "expected blue throttle from swapped orange, got h={bar_h}"
+    );
+    assert!(
+        (30.0..70.0).contains(&turn_h),
+        "expected warm turn marks from swapped cyan, got h={turn_h}"
+    );
+    assert!(p2.get("hud_speed_wanted").is_none());
 }

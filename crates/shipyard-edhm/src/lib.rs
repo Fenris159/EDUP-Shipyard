@@ -23,6 +23,8 @@ pub struct Found {
 #[derive(Default, Clone, Debug)]
 pub struct FoundFiles {
     values: BTreeMap<String, f64>,
+    // Exact 4th-channel alpha (wNNN) read from INI files on 4-component colour keys.
+    alphas: BTreeMap<String, f64>,
     horizons: bool,
     // The matrix is in the game's own files, so it also colours what EDHM leaves alone.
     game_matrix: bool,
@@ -112,9 +114,8 @@ pub fn convert(found: &Found) -> Result<Converted, String> {
     } else {
         &found.files
     };
-    let tones = files.palette();
-    let mut rows = files.rows(&tones);
-    files.extra(&mut rows, &tones, &catalog);
+    let mut rows = files.rows();
+    files.extra(&mut rows, &catalog);
     if found.files.horizons {
         found.files.legacy_rows(&mut rows);
     }

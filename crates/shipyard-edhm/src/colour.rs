@@ -199,12 +199,6 @@ impl Colour {
         }
         self.with_light((now * by).clamp(least.powf(PANEL).min(now), 1.))
     }
-    pub fn at_most(self, most: f64) -> Self {
-        self.with_light(largest(self.light()).min(most))
-    }
-    pub fn warm(self) -> bool {
-        self.1 >= 0.18 && (self.0 <= 68. || self.0 >= 338.)
-    }
 
     // Distances in CIELAB let us reject contacts that look alike even across the hue wrap.
     pub fn lab(self) -> [f64; 3] {

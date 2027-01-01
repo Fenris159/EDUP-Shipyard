@@ -1024,6 +1024,22 @@ fn dialog(ask: impl FnOnce(Remote) + Send + 'static) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slint::platform::{
+        Platform, PointerEventButton, WindowAdapter, WindowEvent as PlatformEvent,
+        software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+    };
+    use slint::{LogicalPosition, PhysicalSize, Rgb8Pixel, SharedPixelBuffer};
+
+    thread_local!(static TEST_WINDOW: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) });
+
+    struct Offscreen;
+    impl Platform for Offscreen {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+            TEST_WINDOW.with(|w| *w.borrow_mut() = Some(window.clone()));
+            Ok(window)
+        }
+    }
 
     #[test]
     fn every_accent_can_be_seen() {
@@ -1032,5 +1048,87 @@ mod tests {
             assert!(light(seen) >= 0.16 && seen[2] >= c[2], "{c:?} {seen:?}");
         }
         assert_eq!(accent([255, 111, 0]), [255, 111, 0]);
+    }
+
+    #[test]
+    fn theme_manager_buttons_show_hover_tooltips() {
+        let _ = slint::platform::set_platform(Box::new(Offscreen));
+        let main = MainWindow::new().unwrap();
+        let window = TEST_WINDOW.with(|w| w.borrow().clone().unwrap());
+        let (w, h) = (1040u32, 720u32);
+        window.dispatch_event(PlatformEvent::ScaleFactorChanged { scale_factor: 1.0 });
+        window.set_size(PhysicalSize::new(w, h));
+        window.dispatch_event(PlatformEvent::WindowActiveChanged(true));
+        main.set_tab(1);
+        let themes = main.global::<Themes>();
+        themes.set_rows(ModelRc::new(VecModel::from(vec![
+            ThemeRow { head: true, open: true, group: 0, name: "Steam".into(), note: "2 themes".into(), ..Default::default() },
+            ThemeRow { name: "Night Harbour".into(), note: "changed today".into(), ..Default::default() },
+            ThemeRow { name: "Broken".into(), note: "bad file".into(), broken: true, ..Default::default() },
+        ])));
+        main.show().unwrap();
+        let render = || {
+            let mut buf = SharedPixelBuffer::<Rgb8Pixel>::new(w, h);
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            window.draw_if_needed(|r| {
+                r.render(buf.make_mut_slice(), w as usize);
+            });
+            buf
+        };
+        let move_to = |x: f32, y: f32| {
+            window.dispatch_event(PlatformEvent::PointerMoved { position: LogicalPosition::new(x, y) });
+            render()
+        };
+        render();
+
+        let tip = main.global::<Tip>();
+        assert!(!tip.get_shown());
+
+        // Row 1 (normal theme): top bar 54 + sync bar 52 + Head 50 = y 156..198 -> center y = 177.
+        // Right padding 12 -> Delete x=996..1028 (1012), Export x=962..994 (978), Rename x=928..960 (944).
+        let row1_y = 177.0;
+        let row2_y = 219.0;
+
+        move_to(944.0, row1_y);
+        assert!(tip.get_shown(), "Rename tooltip should appear on hover");
+        assert_eq!(tip.get_text(), "Rename");
+        assert!(tip.get_x() > 900.0 && tip.get_y() > 150.0, "x={} y={}", tip.get_x(), tip.get_y());
+
+        // Move straight to Export, then Delete.
+        move_to(978.0, row1_y);
+        assert!(tip.get_shown());
+        assert_eq!(tip.get_text(), "Export");
+
+        move_to(1012.0, row1_y);
+        assert!(tip.get_shown());
+        assert_eq!(tip.get_text(), "Delete");
+
+        // Disabled Rename button on a broken theme still explains why it is disabled.
+        move_to(944.0, row2_y);
+        assert!(tip.get_shown());
+        assert_eq!(tip.get_text(), "Cannot rename a broken theme");
+
+        // Leaving the buttons hides the tooltip.
+        move_to(400.0, row1_y);
+        assert!(!tip.get_shown());
+
+        // Clicking Rename clears the tooltip immediately.
+        move_to(944.0, row1_y);
+        assert!(tip.get_shown());
+        let pos = LogicalPosition::new(944.0, row1_y);
+        window.dispatch_event(PlatformEvent::PointerPressed { position: pos, button: PointerEventButton::Left });
+        window.dispatch_event(PlatformEvent::PointerReleased { position: pos, button: PointerEventButton::Left });
+        render();
+        assert!(!tip.get_shown());
+        assert_eq!(themes.get_naming(), 1);
+
+        // Switching tabs clears any active tooltip.
+        move_to(978.0, row2_y);
+        assert!(tip.get_shown());
+        assert_eq!(tip.get_text(), "Export");
+        main.set_tab(0);
+        render();
+        assert!(!tip.get_shown());
     }
 }

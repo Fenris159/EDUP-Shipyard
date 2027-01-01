@@ -1,12 +1,44 @@
 import { Look, Strip } from "types.slint";
 
+/// Shared floating hover tooltip, rendered at the top level of MainWindow so clipped containers never cut it off.
+export global Tip {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> w;
+    in-out property <length> h;
+    in-out property <bool> shown;
+    property <int> stamp: 0;
+    public function show(text: string, x: length, y: length, w: length, h: length) -> int {
+        Tip.stamp += 1;
+        Tip.text = text;
+        Tip.x = x;
+        Tip.y = y;
+        Tip.w = w;
+        Tip.h = h;
+        Tip.shown = text != "";
+        return Tip.stamp;
+    }
+    public function hide(id: int) {
+        if (Tip.stamp == id) {
+            Tip.shown = false;
+        }
+    }
+    public function clear() {
+        Tip.stamp += 1;
+        Tip.shown = false;
+    }
+}
+
 /// What can be pressed, with the pointer or with Tab and Enter.
 export component Press inherits Rectangle {
     in property <bool> enabled: true;
     in property <string> label;
-    out property <bool> hover: touch.has-hover;
-    out property <bool> down: touch.pressed;
+    in property <string> tip;
+    out property <bool> hover: root.enabled && touch.has-hover;
+    out property <bool> down: root.enabled && touch.pressed;
     out property <bool> focused: scope.has-focus;
+    property <int> tip-id: 0;
     callback clicked;
     forward-focus: scope;
     accessible-role: button;
@@ -18,6 +50,7 @@ export component Press inherits Rectangle {
         focus-on-click: false;
         key-pressed(e) => {
             if (e.text == Key.Return || e.text == " ") {
+                Tip.clear();
                 root.clicked();
                 return accept;
             }
@@ -25,9 +58,23 @@ export component Press inherits Rectangle {
         }
     }
     touch := TouchArea {
-        enabled: root.enabled;
+        enabled: root.enabled || root.tip != "";
         mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.clicked(); }
+        clicked => {
+            Tip.clear();
+            if (root.enabled) {
+                root.clicked();
+            }
+        }
+        changed has-hover => {
+            if (root.tip != "") {
+                if (self.has-hover) {
+                    root.tip-id = Tip.show(root.tip, root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+                } else {
+                    Tip.hide(root.tip-id);
+                }
+            }
+        }
     }
     @children
 }

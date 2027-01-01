@@ -1,12 +1,12 @@
 import "../assets/fonts/B612-Regular.ttf";
 import "../assets/fonts/B612-Bold.ttf";
 import { Look, Folder } from "types.slint";
-import { Bell, Button, Drop, Field, Glyph, Glyphs, IconButton, Label, Press, Tick } from "parts.slint";
+import { Bell, Button, Drop, Field, Glyph, Glyphs, IconButton, Label, Press, Tick, Tip } from "parts.slint";
 import { ShipyardTab, Picker, Yard } from "shipyard.slint";
 import { ThemesTab, Themes } from "themes.slint";
 import { ConvertTab, Convert } from "convert.slint";
 
-export { Yard, Themes, Convert }
+export { Yard, Themes, Convert, Tip }
 export * from "types.slint";
 
 component Tab inherits Press {
@@ -35,6 +35,7 @@ export component MainWindow inherits Window {
 
     in property <image> mark;
     in-out property <int> tab: 0;
+    changed tab => { Tip.clear(); }
     in property <string> status;
     in property <bool> status-bad;
     in property <string> status-action;
@@ -110,6 +111,27 @@ export component MainWindow inherits Window {
                 if root.tab == 0: VerticalLayout { alignment: center; Button { text: "Reset"; enabled: root.unsaved > 0; clicked => { root.reset(); } } }
                 if root.tab == 0: VerticalLayout { alignment: center; Button { text: "Save"; main: true; enabled: root.unsaved > 0; clicked => { root.save(); } } }
             }
+        }
+    }
+    if Tip.shown && Tip.text != "" && !root.picking && !root.placing && !root.news: Rectangle {
+        property <length> pad-x: 8px;
+        property <length> pad-y: 4px;
+        width: tip-label.preferred-width + 2 * pad-x;
+        height: tip-label.preferred-height + 2 * pad-y;
+        x: clamp(Tip.x + (Tip.w - self.width) / 2, 8px, root.width - self.width - 8px);
+        y: Tip.y - self.height - 6px >= 58px ? Tip.y - self.height - 6px : Tip.y + Tip.h + 6px;
+        background: Look.plate;
+        border-width: 1px;
+        border-color: Look.haze;
+        border-radius: 3px;
+        tip-label := Label {
+            x: parent.pad-x;
+            y: parent.pad-y;
+            width: self.preferred-width;
+            height: self.preferred-height;
+            text: Tip.text;
+            font-size: Look.small;
+            overflow: clip;
         }
     }
     picker := Picker {

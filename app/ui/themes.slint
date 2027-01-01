@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Look, ThemeRow } from "types.slint";
-import { Button, Label, Field, Glyph, Glyphs, IconButton, Press, ThemeStrip } from "parts.slint";
+import { Button, Label, Field, Glyph, Glyphs, IconButton, Press, ThemeStrip, Tip } from "parts.slint";
 
 export global Themes {
     in property <[ThemeRow]> rows;
@@ -13,6 +13,8 @@ export global Themes {
     callback rename(int, string);
     callback export(int);
     callback delete(int);
+    changed rows => { Tip.clear(); }
+    changed naming => { Tip.clear(); }
 }
 
 component Head inherits Rectangle {
@@ -76,9 +78,9 @@ component Leaf inherits Rectangle {
         if root.naming: NameEdit { horizontal-stretch: 1; index: root.index; name: root.entry.name; }
         if !root.naming: HorizontalLayout {
             spacing: 2px;
-            VerticalLayout { alignment: center; IconButton { label: "Rename " + root.entry.name; draw: Glyphs.pen; enabled: !root.entry.broken; clicked => { Themes.naming = root.index; } } }
-            VerticalLayout { alignment: center; IconButton { label: "Export " + root.entry.name; draw: Glyphs.out-box; clicked => { Themes.export(root.index); } } }
-            VerticalLayout { alignment: center; IconButton { label: "Delete " + root.entry.name; draw: Glyphs.bin; danger: true; clicked => { Themes.delete(root.index); } } }
+            VerticalLayout { alignment: center; IconButton { label: "Rename " + root.entry.name; tip: root.entry.broken ? "Cannot rename a broken theme" : "Rename"; draw: Glyphs.pen; enabled: !root.entry.broken; clicked => { Themes.naming = root.index; } } }
+            VerticalLayout { alignment: center; IconButton { label: "Export " + root.entry.name; tip: "Export"; draw: Glyphs.out-box; clicked => { Themes.export(root.index); } } }
+            VerticalLayout { alignment: center; IconButton { label: "Delete " + root.entry.name; tip: "Delete"; draw: Glyphs.bin; danger: true; clicked => { Themes.delete(root.index); } } }
         }
     }
 }
@@ -102,6 +104,7 @@ export component ThemesTab inherits Rectangle {
         }
         if Themes.rows.length > 0: ListView {
             vertical-stretch: 1;
+            scrolled => { Tip.clear(); }
             for row[i] in Themes.rows: Rectangle {
                 height: row.head ? 50px : 42px;
                 if row.head: Head { y: 1px; entry: row; }

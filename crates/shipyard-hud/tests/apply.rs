@@ -201,6 +201,168 @@ fn an_older_edup_next_gets_only_the_settings_it_knows() {
 }
 
 #[test]
+fn galaxy_map_controls_enhanced_holos_and_reticles_match_radar() {
+    let mut f = Folder::new();
+    f.preset(
+        "Galaxy",
+        json!({"version": 2, "theme": true, "params": {
+            "radar_hostile": {"h": 340},
+            "reticle_hostile": {"h": 10},
+            "reticle_friendly": {"h": 110},
+            "reticle_neutral": {"h": 40},
+            "reticle_wing": {"h": 210},
+            "reticle_center_mouse": {"h": 180},
+            "galaxy_cloud_hue": {"scalar": 90},
+            "galaxy_nebula_hue": {"scalar": -45},
+            "galaxy_nebula_brightness": {"scalar": 1.5},
+            "enhanced_holos": {"flag": true}
+        }}),
+    );
+    f.preset(
+        "Plain",
+        json!({"version": 2, "theme": true, "params": {
+            "radar_hostile": {"h": 15}
+        }}),
+    );
+    // Player turned Enhanced Holos off, set galaxy map fog/clouds/counts of their own, turned
+    // reticles_match_radar on, and dimmed reticle_hostile.
+    f.set(json!({"version": 2, "params": {
+        "reticles_match_radar": {"flag": true},
+        "reticle_hostile": {"alpha": 0.5},
+        "enhanced_holos": {"flag": false},
+        "galaxy_map_fog": {"scalar": 0.4},
+        "galaxy_cloud_hue": {"scalar": -120},
+        "galaxy_cloud_colour": {"scalar": 1.25},
+        "galaxy_cloud_brightness": {"scalar": 0.8},
+        "galaxy_star_count": {"scalar": 4},
+        "galaxy_cloud_count": {"scalar": 2},
+        "galaxy_cloud_size": {"scalar": 1.5},
+        "galaxy_nebula_count": {"scalar": 2.5},
+        "galaxy_nebula_detail": {"scalar": 1.75}
+    }}));
+
+    f.apply("Galaxy", "", "", true);
+    let v = f.current();
+    let p = &v["params"];
+    // Player's Enhanced Holos choice stays off, with PR 106's default scalar (1).
+    assert_eq!(p["enhanced_holos"]["flag"], false);
+    assert_eq!(p["enhanced_holos"]["scalar"], 1);
+    // Player-set galaxy sliders stay untouched (not overwritten by theme's galaxy_cloud_hue).
+    assert_eq!(p["galaxy_map_fog"]["scalar"], 0.4);
+    assert_eq!(p["galaxy_cloud_hue"]["scalar"], -120);
+    assert!(p["galaxy_cloud_hue"].get("from_theme").is_none());
+    assert_eq!(p["galaxy_cloud_colour"]["scalar"], 1.25);
+    assert_eq!(p["galaxy_cloud_brightness"]["scalar"], 0.8);
+    assert_eq!(p["galaxy_star_count"]["scalar"], 4);
+    assert_eq!(p["galaxy_cloud_count"]["scalar"], 2);
+    assert_eq!(p["galaxy_cloud_size"]["scalar"], 1.5);
+    assert_eq!(p["galaxy_nebula_count"]["scalar"], 2.5);
+    assert_eq!(p["galaxy_nebula_detail"]["scalar"], 1.75);
+    // Theme-set galaxy floats apply with from_theme: true where the player did not set them.
+    assert_eq!(p["galaxy_nebula_hue"]["scalar"], -45);
+    assert_eq!(p["galaxy_nebula_hue"]["from_theme"], true);
+    assert_eq!(p["galaxy_nebula_brightness"]["scalar"], 1.5);
+    assert_eq!(p["galaxy_nebula_brightness"]["from_theme"], true);
+    // reticles_match_radar leaves the four contact reticles unset (except player opacity), while
+    // reticle_center_mouse still comes from the theme.
+    assert_eq!(p["reticle_hostile"]["alpha"], 0.5);
+    assert_eq!(p["reticle_hostile"]["h"], 340);
+    for key in ["reticle_friendly", "reticle_neutral", "reticle_wing"] {
+        assert!(p.get(key).is_none(), "{key}");
+    }
+    assert_eq!(p["reticle_center_mouse"]["h"], 180);
+    assert!(!f.hud.loaded().primary.edited);
+
+    // Switching to a theme without galaxy floats clears from_theme rows and keeps player rows.
+    let report = f.apply("Plain", "", "", true);
+    assert!(report.kept_edits.is_empty());
+    let p = &f.current()["params"];
+    assert_eq!(p["enhanced_holos"]["flag"], false);
+    assert_eq!(p["galaxy_map_fog"]["scalar"], 0.4);
+    assert_eq!(p["galaxy_cloud_hue"]["scalar"], -120);
+    assert_eq!(p["galaxy_star_count"]["scalar"], 4);
+    assert!(p.get("galaxy_nebula_hue").is_none());
+    assert!(p.get("galaxy_nebula_brightness").is_none());
+    assert!(!f.hud.loaded().primary.edited);
+
+    // A pre-PR-106 file with explicit scalar: 0 on enhanced_holos stays verbatim without editing.
+    let mut pre106 = f.current();
+    pre106["params"]["enhanced_holos"]["scalar"] = json!(0);
+    pre106["params"]["enhanced_holos"]["flag"] = json!(true);
+    pre106["preset"]["hash"] = json!(Look::from_params(&pre106["params"]).unwrap().hash());
+    f.set(pre106);
+    assert!(!f.hud.loaded().primary.edited);
+    assert!(f.apply("Galaxy", "", "", true).kept_edits.is_empty());
+    assert_eq!(f.current()["params"]["enhanced_holos"]["scalar"], 0);
+    assert_eq!(f.current()["params"]["enhanced_holos"]["flag"], true);
+}
+
+#[test]
+fn older_edup_next_leaves_out_galaxy_map_and_enhanced_holos() {
+    let mut f = Folder::new();
+    f.preset(
+        "Future",
+        json!({"version": 2, "theme": true, "params": {
+            "radar_hostile": {"h": 300},
+            "seat_radar": {"h": 220},
+            "galaxy_map_fog": {"scalar": 0.5},
+            "galaxy_cloud_hue": {"scalar": -60},
+            "galaxy_star_count": {"scalar": 3}
+        }}),
+    );
+    let program = f.state.with_extension("dll");
+    let install = |keys: &[&str]| fs::write(&program, format!("MZ\0{}\0", keys.join("\0\0")));
+    f.hud.read_by(program.clone());
+
+    // Pre-PR-107 edup-next: knows enhanced_holos and cockpit lights, not galaxy_* rows.
+    install(&[
+        "sf_cockpit_hud",
+        "radar_hostile",
+        "seat_radar",
+        "enhanced_holos",
+    ])
+    .unwrap();
+    f.set(json!({"version": 2, "params": {
+        "enhanced_holos": {"flag": false},
+        "galaxy_nebula_detail": {"scalar": 1.5}
+    }}));
+    f.apply("Future", "", "", true);
+    let p = &f.current()["params"];
+    assert_eq!(p["radar_hostile"]["h"], 300);
+    assert_eq!(p["seat_radar"]["h"], 220);
+    assert_eq!(p["enhanced_holos"]["flag"], false);
+    for key in [
+        "galaxy_map_fog",
+        "galaxy_cloud_hue",
+        "galaxy_star_count",
+        "galaxy_nebula_detail",
+    ] {
+        assert!(p.get(key).is_none(), "{key}");
+    }
+    assert!(!f.apply("Future", "", "", true).changed);
+
+    // After updating edup-next to a build with the galaxy map controls, the theme brings them.
+    install(&[
+        "sf_cockpit_hud",
+        "radar_hostile",
+        "seat_radar",
+        "enhanced_holos",
+        "galaxy_map_fog",
+        "galaxy_cloud_hue",
+        "galaxy_star_count",
+    ])
+    .unwrap();
+    let report = f.apply("Future", "", "", true);
+    assert!(report.changed && report.kept_edits.is_empty());
+    let p = &f.current()["params"];
+    assert_eq!(p["enhanced_holos"]["flag"], false);
+    assert_eq!(p["galaxy_map_fog"]["scalar"], 0.5);
+    assert_eq!(p["galaxy_cloud_hue"]["scalar"], -60);
+    assert_eq!(p["galaxy_star_count"]["scalar"], 3);
+    assert!(!f.hud.loaded().primary.edited);
+}
+
+#[test]
 fn a_hand_edit_with_the_same_size_and_time_is_still_saved() {
     let mut f = Folder::new();
     f.apply("Ice Cyan", "", "", false);
@@ -507,6 +669,65 @@ fn a_broken_edit_backup_blocks_the_swap() {
     );
     assert_eq!(fs::read(&f.settings).unwrap(), original);
     assert_eq!(fs::read_to_string(path).unwrap(), "not json");
+}
+
+#[test]
+fn applying_theme_without_hud_speed_wanted_clears_old_marker_override() {
+    let mut f = Folder::new();
+    // Existing settings from an older converted theme: blue throttle gauge, orange turning marks,
+    // and an old inverted orange hud_speed_wanted marker override.
+    let old_params = json!({
+        "hud_throttle_gauge": {"h": 200, "s": 0.85, "v": 0.9},
+        "hud_speed_turn_marks": {"mode": "colorize", "h": 30, "s": 1, "v": 1},
+        "hud_speed_wanted": {"mode": "colorize", "h": 25, "s": 1, "v": 1}
+    });
+    let old_hash = Look::from_params(&old_params).unwrap().hash();
+    f.set(json!({
+        "version": 2,
+        "preset": {"name": "BlueOrange", "hash": old_hash},
+        "params": old_params
+    }));
+    // Re-converted theme under the same name: keeps blue gauge and orange marks, omits hud_speed_wanted.
+    f.preset(
+        "BlueOrange",
+        json!({
+            "version": 2,
+            "theme": true,
+            "params": {
+                "hud_throttle_gauge": {"h": 200, "s": 0.85, "v": 0.9},
+                "hud_speed_turn_marks": {"mode": "colorize", "h": 30, "s": 1, "v": 1}
+            }
+        }),
+    );
+
+    let report = f.apply("BlueOrange", "", "", false);
+    assert!(
+        report.changed,
+        "re-applying updated theme must rewrite settings"
+    );
+    let v = f.current();
+    assert!(
+        v["params"].get("hud_speed_wanted").is_none(),
+        "old hud_speed_wanted must be removed so the marker follows hud_throttle_gauge"
+    );
+    assert_eq!(v["params"]["hud_throttle_gauge"]["h"], 200);
+    assert_eq!(v["params"]["hud_speed_turn_marks"]["h"], 30);
+    assert_eq!(
+        Look::from_params(&v["params"]).unwrap().hash(),
+        v["preset"]["hash"]
+    );
+
+    // If the player customized hud_speed_wanted opacity, keep the opacity while re-inheriting the new gauge colour.
+    let mut dim_old = f.current();
+    dim_old["params"]["hud_speed_wanted"] =
+        json!({"mode": "colorize", "h": 25, "s": 1, "v": 1, "alpha": 0.5});
+    dim_old["preset"]["hash"] = json!(Look::from_params(&dim_old["params"]).unwrap().hash());
+    f.set(dim_old);
+    let report = f.apply("BlueOrange", "", "", false);
+    assert!(report.changed);
+    let v = f.current();
+    assert_eq!(v["params"]["hud_speed_wanted"]["h"], 200);
+    assert_eq!(v["params"]["hud_speed_wanted"]["alpha"], 0.5);
 }
 
 #[test]

@@ -587,9 +587,14 @@ impl Look {
     }
     pub fn apply_theme(&mut self, theme: &Look) {
         self.clear_analysis();
-        let follows = self.on("radar_bracket_match_radar");
-        let sets =
-            |i: usize| theme.rows[i].set && !(follows && ROWS[i].key == "radar_selected_bracket");
+        let bracket_follows = self.on("radar_bracket_match_radar");
+        let reticles_follow = self.on("reticles_match_radar");
+        let reticles = id("reticle_hostile")..=id("reticle_wing");
+        let sets = |i: usize| {
+            theme.rows[i].set
+                && !(bracket_follows && ROWS[i].key == "radar_selected_bracket")
+                && !(reticles_follow && reticles.contains(&i))
+        };
         // The links between panels go with the old colours, so what a row follows is looked up without them.
         let unlinked = Look {
             rows: (0..ROWS.len()).map(|i| self.drawn(i)).collect(),

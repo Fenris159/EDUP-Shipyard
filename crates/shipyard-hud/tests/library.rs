@@ -164,6 +164,68 @@ fn stock_is_kept_where_a_row_follows_another() {
 }
 
 #[test]
+fn galaxy_map_ranges_and_enhanced_holos_default() {
+    let look = Look::from_params(&json!({
+        "on_foot_sampler_arc_1": {"h": 180},
+        "enhanced_holos": {"flag": false},
+        "galaxy_map_fog": {"scalar": 5},
+        "galaxy_cloud_hue": {"scalar": -250},
+        "galaxy_cloud_colour": {"scalar": -1},
+        "galaxy_cloud_brightness": {"scalar": 4},
+        "galaxy_nebula_hue": {"scalar": 250},
+        "galaxy_nebula_colour": {"scalar": 1.5},
+        "galaxy_nebula_brightness": {"scalar": 0.25},
+        "galaxy_star_count": {"scalar": 20},
+        "galaxy_cloud_count": {"scalar": 0.1},
+        "galaxy_cloud_size": {"scalar": 9},
+        "galaxy_nebula_count": {"scalar": -2},
+        "galaxy_nebula_detail": {"scalar": 5}
+    }))
+    .unwrap();
+    let v: Value = serde_json::from_str(&format!("{{{}}}", look.params_text())).unwrap();
+    let p = &v["params"];
+    assert_eq!(p["enhanced_holos"]["scalar"], 1);
+    assert_eq!(p["enhanced_holos"]["flag"], false);
+    for (key, want) in [
+        ("galaxy_map_fog", 1.),
+        ("galaxy_cloud_hue", -180.),
+        ("galaxy_cloud_colour", 0.),
+        ("galaxy_cloud_brightness", 2.),
+        ("galaxy_nebula_hue", 180.),
+        ("galaxy_nebula_colour", 1.5),
+        ("galaxy_nebula_brightness", 0.25),
+        ("galaxy_star_count", 10.),
+        ("galaxy_cloud_count", 0.25),
+        ("galaxy_cloud_size", 3.),
+        ("galaxy_nebula_count", 0.),
+        ("galaxy_nebula_detail", 2.),
+    ] {
+        assert_eq!(p[key]["scalar"].as_f64(), Some(want), "{key}");
+    }
+    // Table order: enhanced_holos, the 12 galaxy map rows, then the part rows.
+    let order: Vec<&str> = p.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(
+        order,
+        [
+            "enhanced_holos",
+            "galaxy_map_fog",
+            "galaxy_cloud_hue",
+            "galaxy_cloud_colour",
+            "galaxy_cloud_brightness",
+            "galaxy_nebula_hue",
+            "galaxy_nebula_colour",
+            "galaxy_nebula_brightness",
+            "galaxy_star_count",
+            "galaxy_cloud_count",
+            "galaxy_cloud_size",
+            "galaxy_nebula_count",
+            "galaxy_nebula_detail",
+            "on_foot_sampler_arc_1",
+        ]
+    );
+}
+
+#[test]
 fn list_rename_export_and_delete_are_lossless() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();

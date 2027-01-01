@@ -147,13 +147,14 @@ impl FoundFiles {
             let key = e.id();
             let old = self.values.get(key).copied();
             let v = if e.kind == "color" {
-                let mut channels = e.key.split('|').take(3).map(|k| settings.get(k).copied());
+                let mut parts = e.key.split('|');
                 let rgb = [
-                    channels.next().flatten(),
-                    channels.next().flatten(),
-                    channels.next().flatten(),
+                    parts.next().and_then(|k| settings.get(k).copied()),
+                    parts.next().and_then(|k| settings.get(k).copied()),
+                    parts.next().and_then(|k| settings.get(k).copied()),
                 ];
-                if rgb.iter().all(Option::is_none) {
+                let w = parts.next().and_then(|k| settings.get(k).copied());
+                if rgb.iter().all(Option::is_none) && w.is_none() {
                     continue;
                 }
                 let mut packed = 0;
@@ -165,8 +166,30 @@ impl FoundFiles {
                     };
                     packed |= channel << shift;
                 }
+                let alpha_changed = if let Some(w) = w {
+                    let a = w.clamp(0., 1.);
+                    self.alphas.insert(key.into(), a);
+                    old.is_some_and(|n| {
+                        let old_a = match (n as i64 >> 24) & 255 {
+                            0 => 1.,
+                            b => b as f64 / 255.,
+                        };
+                        (old_a - a).abs() > 1. / 255.
+                    })
+                } else {
+                    false
+                };
                 if old.is_some_and(|n| n as i64 & 0xffffff == packed) {
+                    if alpha_changed {
+                        self.ini_wins.insert(key.into());
+                    }
                     continue;
+                }
+                // Keep the JSON alpha byte when the INI only overrides RGB.
+                if w.is_none()
+                    && let Some(n) = old
+                {
+                    packed |= n as i64 & (0xff << 24);
                 }
                 packed as f64
             } else if let Some(&v) = settings.get(key) {
