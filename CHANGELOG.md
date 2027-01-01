@@ -2,6 +2,16 @@
 
 One section per version, the newest first. The release on GitHub and the app managers show it as it is here ([docs/releasing.md](docs/releasing.md)).
 
+## 1.4 (2027-01-01)
+
+Much closer EDHM theme conversions, Theme Manager tooltips, and ready for the next edup-next. It works with 0.1.0-alpha.10 and alpha.11 as before.
+
+- **Theme Conversion: unprotected elements follow their panel.** Converted themes no longer pre-paint panels, menus, holograms and gauges with synthetic accent colours. Elements that EDHM leaves on Elite Default stay Stock or inherit cleanly from their parent panel, and the cockpit HUD no longer picks up side-panel line colours. Convert your EDHM themes again to get the cleaner result.
+- **Theme Conversion: planetary landing map and 3D radar.** Fixed over-brightened white planetary landing terrain by keeping EDHM's actual linear luminance, dark HDR colours and terrain opacity (`w253`). Radar disc, ring and orbit-line brightness sliders now carry into brightness above 1, and the radar sensor cone follows the radar disc.
+- **Theme Conversion: throttle bar and direct EDHM controls.** Removed the inverted wanted-speed marker override so the throttle marker follows the speed gauge and shifts to your best turning speed colour when inside the turning zone (with the next edup-next). Also wired landable/settlement icons, large reticle arcs, analysis/scan arcs, hologram radial/stalk elements, shaded hull mode, and XML-mode target-holo radar sync.
+- **Ready for the next edup-next:** added the twelve galaxy map lighting and fog controls, updated Enhanced Holos to default on, and kept per-contact reticle colours out of themes when "Reticles = Radar" is enabled.
+- **Theme Manager tooltips:** hovering over the Rename, Export and Delete icon buttons now shows a tooltip naming each action.
+
 ## 1.3.1 (2026-12-31)
 
 - **Fixed in Theme Conversion: the signs for the law keep the game's colours.** Version 1.3 gave them one colour of the theme. The game shows with grey, orange and red how badly you are wanted, and that could no longer be seen. You need edup-next alpha.11 or newer for this; in alpha.10 the signs follow the colour of the cockpit panel. The numbered markers on the system scanner's strip have the game's colours again too, because each body and ring has its own. Convert your themes again to correct them.
